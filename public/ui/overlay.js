@@ -14,7 +14,7 @@ export function createLayers(root, background, backdrop, cleanup) {
         background.classList.toggle('layer-inactive',!!current);
         if (current) background.setAttribute('aria-hidden','true'); else background.removeAttribute('aria-hidden');
         if (!current) { root.className = ''; root.removeAttribute('style'); return; }
-        root.className = 'layer layer-' + current.mode;
+        root.className = 'layer layer-' + current.mode; root.dataset.layerKey=current.key;
         root.setAttribute('aria-label',current.title || 'Opções');
         root.setAttribute('role',current.mode === 'page' ? 'region' : 'dialog');
         if(current.mode === 'page') root.removeAttribute('aria-modal'); else root.setAttribute('aria-modal','true');

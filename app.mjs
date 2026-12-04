@@ -6,6 +6,14 @@ import { json } from './utils/http.mjs';
 import { security } from './middlewares/security.mjs';
 import { route } from './routes/index.mjs';
 const staticFiles = {
+    '/js/sound.js': ['js/sound.js', 'text/javascript; charset=utf-8'],
+    '/js/haptics.js': ['js/haptics.js', 'text/javascript; charset=utf-8'],
+    '/js/live-feedback.js': ['js/live-feedback.js', 'text/javascript; charset=utf-8'],
+    '/screens/feedback.js': ['screens/feedback.js', 'text/javascript; charset=utf-8'],
+
+    '/css/conversation.css': ['css/conversation.css', 'text/css; charset=utf-8'],
+    '/js/chat-render.js': ['js/chat-render.js', 'text/javascript; charset=utf-8'],
+    '/js/waveform.js': ['js/waveform.js', 'text/javascript; charset=utf-8'],
     '/css/navigation.css': ['css/navigation.css', 'text/css; charset=utf-8'],
     '/css/motion.css': ['css/motion.css', 'text/css; charset=utf-8'],
     '/ui/router.js': ['ui/router.js', 'text/javascript; charset=utf-8'],

@@ -1,3 +1,5 @@
+import { playSound, startLoop, stopLoop, stopEffects } from './sound.js';
+import { haptic } from './haptics.js';
 import { esc } from './utils.js';
 import { button } from './components.js';
 const $ = s => document.querySelector(s), callView = $('#call');
@@ -8,7 +10,7 @@ export function initCalls(deps) { context = deps; ({ api, toast, go } = deps); }
 export async function startCall(target, kind) { if (context.getRecord())
     throw Error('Finalize a gravação de áudio antes de ligar'); if (call)
     throw Error('Já existe uma chamada'); const p = context.getChats().flatMap(c => c.users).find(u => u.id === target); if (!p)
-    throw Error('Contato não encontrado'); call = { target, kind, name: p.name, phase: 'Chamando…', outgoing: true, ice: [], pending: [] }; renderCall(); try {
+    throw Error('Contato não encontrado'); call = { target, kind, name: p.name, phase: 'Chamando…', outgoing: true, ice: [], pending: [] }; stopEffects(); renderCall(); try {
     await createPeer(call);
     const c = call;
     if (!c)
@@ -21,6 +23,7 @@ export async function startCall(target, kind) { if (context.getRecord())
         return;
     }
     c.id = r.id;
+    startLoop('call-ringback');
     await flushLocal(c);
     const queued = earlyIce.get(c.id) || [];
     earlyIce.delete(c.id);
@@ -52,6 +55,7 @@ catch (e) {
 else
     c.ice.push(candidate); }; c.pc.onconnectionstatechange = () => { if (call !== c)
     return; const s = c.pc.connectionState; if (s === 'connected') {
+    if(c.phase!=='Em chamada'){stopLoop();playSound('call-connect');}
     c.phase = 'Em chamada';
     updateCall();
 } if (s === 'failed') {
@@ -73,9 +77,9 @@ export function renderCall() { const c = call; if (!c) {
     callView.hidden = true;
     callView.innerHTML = '';
     return;
-} callView.hidden = false; callView.innerHTML = `<${c.kind === 'video' ? 'video' : 'audio'} id="remote" class="remote" autoplay playsinline></${c.kind === 'video' ? 'video' : 'audio'}>${c.kind === 'video' ? '<video id="local" class="local" autoplay muted playsinline></video>' : ''}<div class="callinfo"><h2>${esc(c.name)}</h2><p id="callphase">${esc(c.phase)}</p></div><div class="callbuttons">${c.incoming ? button('Aceitar', 'acceptcall', 'accept') : button(c.muted ? 'Ativar mic' : 'Silenciar', 'mutecall', 'soft') + (c.kind === 'video' ? button(c.cameraOff ? 'Ligar câmera' : 'Desligar câmera', 'cameracall', 'soft') : '')}${button(c.incoming ? 'Recusar' : 'Encerrar', 'endcall', 'hang')}</div>`; bindStreams(c); }
+} callView.hidden = false; callView.innerHTML = `<${c.kind === 'video' ? 'video' : 'audio'} id="remote" class="remote" autoplay playsinline></${c.kind === 'video' ? 'video' : 'audio'}>${c.kind === 'video' ? '<video id="local" class="local" autoplay muted playsinline></video>' : ''}<div class="callinfo ${c.incoming||c.phase==='Chamando…'?'ringing':''}"><div class="call-avatar" aria-hidden="true">${esc(c.name.slice(0,2).toUpperCase())}</div><h2>${esc(c.name)}</h2><p id="callphase">${esc(c.phase)}</p></div><div class="callbuttons">${c.incoming ? button('Aceitar', 'acceptcall', 'accept') : button(c.muted ? 'Ativar mic' : 'Silenciar', 'mutecall', 'soft') + (c.kind === 'video' ? button(c.cameraOff ? 'Ligar câmera' : 'Desligar câmera', 'cameracall', 'soft') : '')}${button(c.incoming ? 'Recusar' : 'Encerrar', 'endcall', 'hang')}</div>`; bindStreams(c); }
 function updateCall() { const p = $('#callphase'); if (p && call)
-    p.textContent = call.phase; }
+    {p.textContent = call.phase; p.closest('.callinfo')?.classList.toggle('ringing',call.incoming||call.phase==='Chamando…');} }
 export async function callEvent(d) { if (d.type === 'call:offer') {
     if (d.expires && d.expires <= Date.now())
         return;
@@ -87,6 +91,8 @@ export async function callEvent(d) { if (d.type === 'call:offer') {
     }
     call = { id: d.call_id, target: d.from.id, name: d.from.name, kind: d.kind, offer: d.offer, incoming: true, phase: d.kind === 'video' ? 'Chamada de vídeo recebida' : 'Chamada de áudio recebida', ice: [], pending: [] };
     renderCall();
+    // Native notifications ring only in background.
+    if(!context.getRecord()){startLoop('call-ringtone',d.expires?d.expires-Date.now():45000);haptic('call');}
     return;
 } if (!call || call.id !== d.call_id) {
     if (call && !call.id && earlyIce.size < 10) {
@@ -112,6 +118,7 @@ export async function callEvent(d) { if (d.type === 'call:offer') {
         c.pending.push(d.candidate);
     return;
 } if (d.type === 'call:answer' && c.pc) {
+    stopLoop();
     await c.pc.setRemoteDescription(d.answer);
     await flushRemote(c);
     c.phase = 'Conectando…';
@@ -119,7 +126,7 @@ export async function callEvent(d) { if (d.type === 'call:offer') {
 } }
 export async function acceptCall() { const c = call; if (!c?.incoming)
     return; if (context.getRecord())
-    throw Error('Finalize a gravação de áudio antes de atender'); c.incoming = false; c.phase = 'Conectando…'; renderCall(); try {
+    throw Error('Finalize a gravação de áudio antes de atender'); stopLoop(); c.incoming = false; c.phase = 'Conectando…'; renderCall(); try {
     await createPeer(c);
     await c.pc.setRemoteDescription(c.offer);
     await flushRemote(c);
@@ -132,6 +139,6 @@ catch (e) {
     throw e;
 } }
 export async function finishCall(notify) { const c = call; call = null; if (!c)
-    return; c.stream?.getTracks().forEach(t => t.stop()); c.pc?.close(); renderCall(); if (notify && c.id)
+    return; stopLoop(); c.stream?.getTracks().forEach(t => t.stop()); c.pc?.close(); if(!context.getRecord())playSound('call-end'); renderCall(); if (notify && c.id)
     await api('/calls/' + c.id + '/end', 'POST', {}).catch(() => { }); if (context.getTab() === 'calls')
     context.renderSidebar(); }
