@@ -46,5 +46,5 @@ test('preferências inválidas são normalizadas e a tela não cria configuraç�
 test('novos módulos presentes no shell e servidor; cache versionado',async()=>{
     const [sw,server]=await Promise.all(['../public/sw.js','../app.mjs'].map(p=>readFile(new URL(p,import.meta.url),'utf8')));
     for(const path of ['/js/sound.js','/js/haptics.js','/js/live-feedback.js','/screens/feedback.js'])for(const file of [sw,server])assert.ok(file.includes(path),path);
-    assert.match(sw,/deltachat-shell-ui3-v1/);
+    assert.match(sw,/deltachat-shell-ui4-v1/);
 });

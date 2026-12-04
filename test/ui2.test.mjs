@@ -21,6 +21,6 @@ test('novos módulos presentes na allowlist web e no shell; galeria permanece pr
     const base=new URL('../',import.meta.url);
     const files=await Promise.all([new URL('public/sw.js',base),new URL('app.mjs',base)].map(u=>readFile(u,'utf8')));
     for(const p of ['/css/conversation.css','/js/chat-render.js','/js/waveform.js'])for(const f of files)assert.ok(f.includes(p),p);
-    assert.match(files[0],/deltachat-shell-ui3-v1/);
+    assert.match(files[0],/deltachat-shell-ui4-v1/);
     for(const f of files)assert.doesNotMatch(f,/ui-gallery\.html/);
 });

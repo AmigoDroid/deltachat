@@ -1,3 +1,4 @@
+import { groupStatuses, statusListMarkup, statusComposerMarkup, bindStatusComposer, storyMarkup, bindStory } from './screens/status.js';
 import { initSound, playSound, stopEffects, stopLoop, audioContext } from './js/sound.js';
 import { haptic } from './js/haptics.js';
 import { createLiveFeedback } from './js/live-feedback.js';
@@ -8,7 +9,7 @@ import { esc, pathMedia, time, day, uuid } from './js/utils.js';
 import { brand, avatar, avatarPalette, button, summary } from './js/components.js';
 import { pick, upload, compressImage } from './js/media.js';
 import { request } from './js/http.js';
-import { call, initCalls, startCall, renderCall, callEvent, acceptCall, finishCall } from './js/calls.js';
+import { call, initCalls, startCall, renderCall, callEvent, acceptCall, finishCall, flipCamera } from './js/calls.js';
 import { icon } from './js/icons.js';
 import { createLayers } from './ui/overlay.js';
 import { createSnackbar } from './ui/snackbar.js';
@@ -20,7 +21,7 @@ const typingDots = '<span class="typing-dots" aria-hidden="true"><i></i><i></i><
 const pending = new Map(), scrolls = new Map(), typingChats = new Map();
 let listLoading = true, chatLoading = false;
 const selectedChats = new Set();
-let unreadBoundary = 0, moreHistory = true, loadingOlder = false, chatQuery = '', statusList = [], storyTimer, mediaCleanup = null;
+let unreadBoundary = 0, moreHistory = true, loadingOlder = false, chatQuery = '', statusList = [], storyCleanup = null, mediaCleanup = null;
 const $ = s => document.querySelector(s), app = $('#app'), modal = $('#modal');
 let me, chats = [], current = null, messages = [], receipts = [], tab = 'chats', filter = 'all', search = '', events, reply = null, toastTimer, typingTimer, lastTyping = 0, loadSeq = 0, refreshTimer, refreshMessagesPending = false, readTimer, record = null, delivered = new Map(), online = false;
 const peer = c => c?.users?.find(u => u.id !== me?.id), cavatar = c => avatar(c.kind === 'direct' ? peer(c) : { id:c.id, title: c.title, avatar:c.avatar }), currentChat = () => chats.find(c => c.id === current);
@@ -34,7 +35,7 @@ function api(url, method = 'GET', data) { return request(url, method, data, () =
 const toast = createSnackbar($('#toast'));
 const go = fn => Promise.resolve().then(fn).catch(e => { playSound('error'); haptic('error'); toast(e.message || 'Erro'); });
 function cleanupLayer() {
-    clearTimeout(storyTimer);
+    if (storyCleanup) { storyCleanup(); storyCleanup = null; }
     if (mediaCleanup) { mediaCleanup(); mediaCleanup = null; }
 }
 const layers = createLayers(modal, app, $('#layerBackdrop'), cleanupLayer);
@@ -80,7 +81,7 @@ async function checkServer() {
         catch { }
     }
 }
-function auth(mode = 'login', login = '') { liveFeedback.reset(); liveEventIds.clear(); liveNewKeys.clear(); stopLoop(); clearWaveforms(); discardVoicePreview(); selectedChats.clear(); const labels = { login: ['Entrar', 'Suas conversas, em outro nível.'], register: ['Criar conta', 'Escolha seu nome de usuário.'], verify: ['Confirme seu e-mail', 'Digite o código de 6 números recebido no e-mail.'], reset: ['Recuperar senha', 'Enviaremos um código para seu e-mail.'], confirm: ['Nova senha', 'Digite o código enviado e sua nova senha.'] }, [title, desc] = labels[mode]; app.className = ''; app.innerHTML = `<main class="auth"><div class="authbox">${brand()}<div id="serverStatus" class="server-status" role="status" aria-live="polite"></div><h2>${title}</h2><p class="muted">${desc}</p><form id="authform">${mode === 'register' ? '<input name="name" placeholder="Seu nome" required maxlength="60"><input name="username" placeholder="Nome de usuário" required minlength="3" maxlength="30" autocomplete="username"><input name="email" type="email" placeholder="E-mail" required>' : `<input name="login" placeholder="Usuário ou e-mail" value="${esc(login)}" required autocomplete="username">`}${['verify', 'confirm'].includes(mode) ? '<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="Código de 6 dígitos" required>' : ''}${['login', 'register', 'confirm'].includes(mode) ? '<div class="password-field"><input id="authPassword" name="password" type="password" placeholder="Senha" required minlength="8" maxlength="128" autocomplete="' + (mode === 'login' ? 'current-password' : 'new-password') + '"><button type="button" id="passwordToggle" aria-label="Exibir senha" title="Exibir senha" aria-controls="authPassword"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-slash" d="M3 3l18 18"/></svg></button></div>' : ''}<button type="submit" class="primary">${title}</button></form>${mode === 'login' ? button('Criar conta', 'auth-register', 'link') + button('Esqueci a senha', 'auth-reset', 'link') + button('Verificar e-mail', 'auth-verify', 'link') : button('Voltar ao login', 'auth-login', 'link')}${mode === 'verify' ? button('Reenviar código', 'resend', 'link') : ''}</div></main>`; renderServerStatus(); const password = $('#authPassword'), toggle = $('#passwordToggle'); if (password && toggle)
+function auth(mode = 'login', login = '') { liveFeedback.reset(); liveEventIds.clear(); liveNewKeys.clear(); stopLoop(); clearWaveforms(); discardVoicePreview(); selectedChats.clear(); const labels = { login: ['Entrar', 'Suas conversas, em outro nível.'], register: ['Criar conta', 'Escolha seu nome de usuário.'], verify: ['Confirme seu e-mail', 'Digite o código de 6 números recebido no e-mail.'], reset: ['Recuperar senha', 'Enviaremos um código para seu e-mail.'], confirm: ['Nova senha', 'Digite o código enviado e sua nova senha.'] }, [title, desc] = labels[mode]; app.className = ''; app.innerHTML = `<main class="auth"><div class="authbox">${brand()}<div id="serverStatus" class="server-status" role="status" aria-live="polite"></div><h2>${title}</h2><p class="muted">${desc}</p><form id="authform">${mode === 'register' ? '<input name="name" aria-label="Seu nome" placeholder="Seu nome" required maxlength="60"><input name="username" aria-label="Nome de usuário" placeholder="Nome de usuário" required minlength="3" maxlength="30" autocomplete="username"><input name="email" type="email" aria-label="E-mail" placeholder="E-mail" required>' : `<input name="login" aria-label="Usuário ou e-mail" placeholder="Usuário ou e-mail" value="${esc(login)}" required autocomplete="username">`}${['verify', 'confirm'].includes(mode) ? '<input name="code" aria-label="Código de verificação" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="Código de 6 dígitos" required>' : ''}${['login', 'register', 'confirm'].includes(mode) ? '<div class="password-field"><input id="authPassword" name="password" type="password" aria-label="Senha" placeholder="Senha" required minlength="8" maxlength="128" autocomplete="' + (mode === 'login' ? 'current-password' : 'new-password') + '"><button type="button" id="passwordToggle" aria-label="Exibir senha" title="Exibir senha" aria-controls="authPassword"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-slash" d="M3 3l18 18"/></svg></button></div>' : ''}<button type="submit" class="primary">${title}</button></form>${mode === 'login' ? button('Criar conta', 'auth-register', 'link') + button('Esqueci a senha', 'auth-reset', 'link') + button('Verificar e-mail', 'auth-verify', 'link') : button('Voltar ao login', 'auth-login', 'link')}${mode === 'verify' ? button('Reenviar código', 'resend', 'link') : ''}</div></main>`; renderServerStatus(); const password = $('#authPassword'), toggle = $('#passwordToggle'); if (password && toggle)
     toggle.onclick = () => { authTouched = true; const show = password.type === 'password'; password.type = show ? 'text' : 'password'; toggle.setAttribute('aria-label', show ? 'Ocultar senha' : 'Exibir senha'); toggle.title = show ? 'Ocultar senha' : 'Exibir senha'; }; $('#authform').oninput = () => { authTouched = true; }; $('#authform').onsubmit = e => { e.preventDefault(); authTouched = true; if (serverState === 'offline') {
     toast('Servidor indisponível. Tente novamente quando estiver online.');
     return;
@@ -106,14 +107,14 @@ function auth(mode = 'login', login = '') { liveFeedback.reset(); liveEventIds.c
 finally {
     b.disabled = false;
 } }); }; }
-function shell() { discardVoicePreview(); app.className = current ? 'chatopen' : ''; app.innerHTML = `<aside class="sidebar"><header class="top">${brand()}${button('', 'topmenu', 'icon', 'Menu', 'more')}</header><div id="connection" class="connection"></div><div id="sidebarControls"></div><div id="items" class="items"></div><div id="fab"></div><nav class="nav">${[['chats', 'chat', 'Conversas'], ['status', 'status', 'Status'], ['calls', 'phone', 'Chamadas'], ['settings', 'settings', 'Configurações']].map(([t, i, l]) => `<button data-action="tab-${t}" class="${tab === t ? 'active' : ''}"><span>${icon(i)}</span>${l}</button>`).join('')}</nav></aside><main class="chat" id="chat"></main>`; renderConnection(); renderSidebar(); renderChat(); }
+function shell() { discardVoicePreview(); app.className = current ? 'chatopen' : ''; app.innerHTML = `<aside class="sidebar"><header class="top">${brand()}<div class="top-actions">${button('', 'global-search', 'icon', 'Buscar mensagens', 'search')}${button('', 'topmenu', 'icon', 'Menu', 'more')}</div></header><div id="connection" class="connection"></div><div id="sidebarControls"></div><div id="items" class="items"></div><div id="fab"></div><nav class="nav">${[['chats', 'chat', 'Conversas'], ['status', 'status', 'Status'], ['calls', 'phone', 'Chamadas'], ['settings', 'settings', 'Configurações']].map(([t, i, l]) => `<button data-action="tab-${t}" class="${tab === t ? 'active' : ''}"><span>${icon(i)}</span>${l}</button>`).join('')}</nav></aside><main class="chat" id="chat"></main>`; renderConnection(); renderSidebar(); renderChat(); }
 function renderConnection() { const c = $('#connection'); if (c)
     c.textContent = online ? '' : 'Reconectando…'; }
-function chatRow(c) { return `<button class="row ${c.id === current ? 'selected' : ''}" data-key="chat:${c.id}" aria-pressed="${selectedChats.has(c.id)}" data-action="open:${c.id}">${selectedChats.has(c.id)?`<span class="avatar selection-avatar">${icon('check')}</span>`:`<span class="row-avatar">${cavatar(c)}${c.kind==='direct'&&peer(c)?.online?'<span class="online-dot" aria-label="Online"></span>':''}</span>`}<div class="rowbody"><div class="rowtitle"><span class="ellipsis">${c.pinned ? icon('pin') : ''}${esc(c.title)}</span><small>${c.last ? time(c.last.created) : ''}</small></div><div class="rowmeta"><small class="ellipsis">${typingChats.has(c.id) ? 'Digitando…'+typingDots : ''}${!typingChats.has(c.id) ? `${c.last?.sender === me.id ? 'Você: ' : ''}${c.last && !c.last.deleted && ({image:'image',video:'video',audio:'mic',file:'file',sticker:'smile',poll:'poll'})[c.last.kind] ? icon(({image:'image',video:'video',audio:'mic',file:'file',sticker:'smile',poll:'poll'})[c.last.kind]) : ''}${esc(summary(c.last))}` : ''}</small>${c.muted ? `<span aria-label="Silenciada">${icon('bell-off')}</span>` : ''}${c.unread ? `<span class="unread">${c.unread}</span>` : ''}</div></div></button>`; }
+function chatRow(c) { const lastIcon = c.last && !c.last.deleted ? ({image:'image',video:'video',audio:'mic',file:'file',sticker:'smile',poll:'poll'})[c.last.kind] : ''; return `<button class="row ${c.id === current ? 'selected' : ''}" data-key="chat:${c.id}" aria-pressed="${selectedChats.has(c.id)}" data-action="open:${c.id}">${selectedChats.has(c.id)?`<span class="avatar selection-avatar">${icon('check')}</span>`:`<span class="row-avatar">${cavatar(c)}${c.kind==='direct'&&peer(c)?.online?'<span class="online-dot" aria-label="Online"></span>':''}</span>`}<div class="rowbody"><div class="rowtitle"><span class="ellipsis">${esc(c.title)}</span><small class="${c.unread ? 'unread-time' : ''}">${c.last ? time(c.last.created) : ''}</small></div><div class="rowmeta"><small class="ellipsis">${typingChats.has(c.id) ? '<span class="typing-preview">Digitando…'+typingDots+'</span>' : `${c.last?.sender === me.id && !c.last?.deleted ? `<span class="row-ticks">${icon('check-double')}</span>` : ''}${lastIcon ? icon(lastIcon) : ''}${esc(summary(c.last))}`}</small><span class="rowbadges">${c.pinned ? `<span class="row-pin" aria-label="Fixada">${icon('pin')}</span>` : ''}${c.muted ? `<span class="row-mute" aria-label="Silenciada">${icon('bell-off')}</span>` : ''}${c.unread ? `<span class="unread">${c.unread}</span>` : ''}</span></div></div></button>`; }
 function renderSidebar() { const controls = $('#sidebarControls'), items = $('#items'), fab = $('#fab'); if (!items)
     return; document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.action === 'tab-' + tab)); fab.innerHTML = ''; if($('#chatSelection'))$('#chatSelection').hidden=true; if (tab === 'chats') {
     if (!$('#search')) {
-        controls.innerHTML = `<input id="search" class="search" placeholder="Pesquisar conversas" value="${esc(search)}"><div class="filters">${[['all', 'Todas'], ['unread', 'Não lidas'], ['groups', 'Grupos'], ['archived', 'Arquivadas']].map(([k, v]) => button(v, 'filter-' + k, 'chip ' + (filter === k ? 'active' : ''))).join('')}</div>${button('Buscar mensagens', 'global-search', 'soft', '', 'search')}`;
+        controls.innerHTML = `<label class="search-wrap">${icon('search')}<input id="search" class="search" aria-label="Pesquisar conversas" placeholder="Pesquisar conversas" value="${esc(search)}"></label><div class="filters">${[['all', 'Todas'], ['unread', 'Não lidas'], ['groups', 'Grupos'], ['archived', 'Arquivadas']].map(([k, v]) => button(v, 'filter-' + k, 'chip ' + (filter === k ? 'active' : ''))).join('')}</div>`;
         $('#search').oninput = e => { search = e.target.value; renderChatList(); };
     }
     document.querySelectorAll('.filters button').forEach(b => b.classList.toggle('active', b.dataset.action === 'filter-' + filter));
@@ -124,24 +125,34 @@ function renderSidebar() { const controls = $('#sidebarControls'), items = $('#i
     items.innerHTML = settingsScreen(me, !window.DeltaNative);
     return;
 } if (tab === 'calls') {
-    items.innerHTML = '<div class="section"><h2>Chamadas</h2><small>Histórico de áudio e vídeo</small></div><div id="tabdata"></div>';
+    items.innerHTML = '<div class="section"><h2>Chamadas</h2></div><div id="tabdata"></div>';
+    fab.innerHTML = button('', 'new', 'primary fab', 'Nova chamada', 'phone');
     go(async () => { const list = await api('/calls'), d = $('#tabdata'); if (tab !== 'calls' || !d)
-        return; d.innerHTML = list.map(c => `<button class="row" data-action="callagain:${c.caller === me.id ? c.callee : c.caller}:${c.kind}">${avatar({ name: c.caller === me.id ? c.callee_name : c.caller_name })}<div class="rowbody"><div class="rowtitle">${esc(c.caller === me.id ? c.callee_name : c.caller_name)} ${icon(c.kind === 'video' ? 'video' : 'phone')}</div><small>${day(c.created)} ${time(c.created)} · ${esc(({ missed: 'Perdida', declined: 'Recusada', cancelled: 'Cancelada', ended: 'Encerrada', ringing: 'Chamando', accepted: 'Em chamada' })[c.state] || c.state)}</small></div></button>`).join('') || '<div class="empty">Nenhuma chamada ainda.</div>'; });
+        return; d.innerHTML = list.map(c => { const out = c.caller === me.id, bad = c.state === 'missed' || c.state === 'declined'; return `<button class="row call-row" data-action="callagain:${out ? c.callee : c.caller}:${c.kind}">${avatar({ name: out ? c.callee_name : c.caller_name })}<div class="rowbody"><div class="rowtitle"><span class="ellipsis ${bad ? 'danger' : ''}">${esc(out ? c.callee_name : c.caller_name)}</span></div><small class="call-meta"><span class="call-dir ${bad ? 'danger' : 'online'}">${out ? '↗' : '↙'}</span> ${day(c.created)}, ${time(c.created)} · ${esc(({ missed: 'Perdida', declined: 'Recusada', cancelled: 'Cancelada', ended: 'Encerrada', ringing: 'Chamando', accepted: 'Em chamada' })[c.state] || c.state)}</small></div><span class="call-type-icon">${icon(c.kind === 'video' ? 'video' : 'phone')}</span></button>`; }).join('') || '<div class="empty">Nenhuma chamada ainda.</div>'; });
     return;
-} items.innerHTML = '<div class="section"><h2>Atualizações</h2><small>Status que desaparecem em 24 horas.</small><button class="primary" data-action="newstatus">＋ Meu status</button><div id="tabdata"></div></div>'; go(async () => { const list = await api('/status'), d = $('#tabdata'); if (tab !== 'status' || !d)
-    return; statusList=list; d.innerHTML = list.map((s,i) => `<article class="statuscard"><button class="story-open" data-action="story:${i}">Ver status</button><div class="rowtitle">${esc(s.name)} <small>${time(s.created)}</small></div>${s.upload_id ? (s.mime?.startsWith('video/') ? `<video controls playsinline src="${pathMedia(s.upload_id)}"></video>` : `<img src="${pathMedia(s.upload_id)}" alt="Status">`) : ''}<p>${esc(s.body)}</p>${s.owner === me.id ? button('Apagar', 'statusdelete:' + s.id, 'soft danger') : ''}</article>`).join('') || '<p class="muted">Nenhum status por enquanto.</p>'; }); }
+} items.innerHTML = `<div class="section status-header"><h2>Atualizações</h2></div><div id="tabdata" aria-live="polite"><div class="chat-skeleton" aria-label="Carregando status"><span></span><span></span></div></div>`;
+    fab.innerHTML = button('', 'newstatus', 'primary fab', 'Novo status', 'camera');
+    go(async () => {
+        const d = $('#tabdata'), userId = me.id, list = await api('/status');
+        if (tab !== 'status' || !d?.isConnected || me?.id !== userId) return;
+        const groups = groupStatuses(list, me.id);
+        statusList = groups.flat();
+        d.innerHTML = statusListMarkup(groups, me.id, me);
+    });
+}
 function renderSelection(){
-    let bar=$('#chatSelection');if(!bar){bar=document.createElement('div');bar.id='chatSelection';bar.className='selection-bar';$('#items')?.before(bar);}if(!bar)return;
+    let bar=$('#chatSelection');if(!bar){bar=document.createElement('div');bar.id='chatSelection';bar.className='selection-bar';$('.top')?.before(bar);}if(!bar)return;
     bar.hidden=!selectedChats.size||tab!=='chats';
-    bar.innerHTML=bar.hidden?'':`${button('','selection-clear','icon','Limpar seleção','close')}<b>${selectedChats.size} selecionada(s)</b>${button('','selection-pin','icon','Fixar selecionadas','pin')}${button('','selection-archive','icon','Arquivar selecionadas','file')}${button('','selection-mute','icon','Silenciar selecionadas','bell-off')}`;
+    const top=$('.top');if(top)top.hidden=!bar.hidden;
+    bar.innerHTML=bar.hidden?'':`${button('','selection-clear','icon','Limpar seleção','back')}<b>${selectedChats.size}</b>${button('','selection-pin','icon','Fixar selecionadas','pin')}${button('','selection-mute','icon','Silenciar selecionadas','bell-off')}${button('','selection-archive','icon','Arquivar selecionadas','file')}`;
 }
 function renderChatList() { const items = $('#items'); if (!items)
     return; const list = chats.filter(c => (filter === 'archived' ? c.archived : !c.archived) && (filter !== 'unread' || c.unread) && (filter !== 'groups' || c.kind === 'group') && (!search || (c.title + ' ' + (peer(c)?.username || '')).toLowerCase().includes(search.toLowerCase()))); syncRows(items, list.map(chatRow).join('') || (listLoading ? '<div data-key="loading" class="chat-skeleton" aria-label="Carregando conversas">'+ '<span></span>'.repeat(6)+'</div>' : '<div data-key="empty" class="empty"><div><img src="/logo.svg" alt=""><h2>Nenhuma conversa</h2><p>Encontre alguém para começar.</p></div></div>'), {reorder:!listLoading}); renderSelection(); }
 function renderChat() { discardVoicePreview(); const el = $('#chat'), c = currentChat(); if (!el)
     return; if (!c) {
-    el.innerHTML = `<div class="empty"><div><img src="/logo.svg" alt=""><h2>DeltaChat</h2><p>Selecione uma conversa para começar.</p></div></div>`;
+    el.innerHTML = `<div class="empty chat-empty"><div><img src="/logo.svg" alt=""><h2>DeltaChat</h2><p>Envie e receba mensagens com rapidez e privacidade.</p></div><small class="empty-lock">${icon('lock')} Suas mensagens pessoais são privadas</small></div>`;
     return;
-} const p = peer(c); el.innerHTML = `<header class="chathead">${button('', 'back', 'icon back', 'Voltar', 'back')}${cavatar(c)}<div class="rowbody" data-action="chatinfo"><div class="ellipsis"><b>${esc(c.title)}</b></div><small id="presence" class="${p?.online ? 'online' : ''}">${esc(c.kind === 'group' ? `${c.users.length} participantes` : p?.online ? 'online' : p?.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline')}</small></div>${c.kind === 'direct' ? button('', 'voicecall', 'icon', 'Chamada de áudio', 'phone') + button('', 'videocall', 'icon', 'Chamada de vídeo', 'video') : ''}${button('', 'chatmenu', 'icon', 'Menu da conversa', 'more')}</header><div id="pinnedBanner" class="pinned-banner" hidden></div><div id="chatSearch" class="chat-search" hidden><input id="messageSearch" placeholder="Buscar no histórico carregado" aria-label="Buscar mensagens"><button data-action="searchclose">Fechar</button></div><div id="messages" class="messagearea"><div class="chat-skeleton" aria-label="Carregando mensagens"><span></span><span></span><span></span></div></div><button id="jumpLatest" class="jump-latest" data-action="latest" hidden aria-label="Última mensagem">↓</button><div id="replybar" class="replybar" hidden></div><div class="compose">${button('', 'stickers', 'icon', 'Figurinhas e emojis', 'smile')}${button('', 'attach', 'icon', 'Anexar arquivo', 'attach')}<textarea id="draft" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>${button('', 'record', 'primary', 'Gravar áudio', 'mic')}${button('', 'send', 'primary', 'Enviar', 'send')}</div><section id="emojiPanel" class="emoji-panel" hidden aria-label="Emojis e figurinhas"></section>`; $('#draft').value = localGet('draft:'+me.id+':'+current,''); $('#draft').oninput = e => { localSet('draft:'+me.id+':'+current,e.target.value); updateComposer(); const d = e.target; d.style.height = 'auto'; d.style.height = Math.min(d.scrollHeight, 110) + 'px'; if (Date.now() - lastTyping > 2500) {
+} const p = peer(c); el.innerHTML = `<header class="chathead">${button('', 'back', 'icon back', 'Voltar', 'back')}${cavatar(c)}<div class="rowbody" data-action="chatinfo"><div class="ellipsis"><b>${esc(c.title)}</b></div><small id="presence" class="${p?.online ? 'online' : ''}">${esc(c.kind === 'group' ? `${c.users.length} participantes` : p?.online ? 'online' : p?.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline')}</small></div>${c.kind === 'direct' ? button('', 'voicecall', 'icon', 'Chamada de áudio', 'phone') + button('', 'videocall', 'icon', 'Chamada de vídeo', 'video') : ''}${button('', 'chatmenu', 'icon', 'Menu da conversa', 'more')}</header><div id="pinnedBanner" class="pinned-banner" hidden></div><div id="chatSearch" class="chat-search" hidden><input id="messageSearch" placeholder="Buscar no histórico carregado" aria-label="Buscar mensagens"><button data-action="searchclose">Fechar</button></div><div id="messages" class="messagearea"><div class="chat-skeleton" aria-label="Carregando mensagens"><span></span><span></span><span></span></div></div><button id="jumpLatest" class="jump-latest" data-action="latest" hidden aria-label="Última mensagem">↓</button><div id="replybar" class="replybar" hidden></div><div class="compose"><div class="compose-box">${button('', 'stickers', 'icon', 'Figurinhas e emojis', 'smile')}<textarea id="draft" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>${button('', 'attach', 'icon', 'Anexar arquivo', 'attach')}</div>${button('', 'record', 'primary compose-action', 'Gravar áudio', 'mic')}${button('', 'send', 'primary compose-action', 'Enviar', 'send')}</div><section id="emojiPanel" class="emoji-panel" hidden aria-label="Emojis e figurinhas"></section>`; $('#draft').value = localGet('draft:'+me.id+':'+current,''); $('#draft').oninput = e => { localSet('draft:'+me.id+':'+current,e.target.value); updateComposer(); const d = e.target; d.style.height = 'auto'; d.style.height = Math.min(d.scrollHeight, 110) + 'px'; if (Date.now() - lastTyping > 2500) {
     lastTyping = Date.now();
     go(() => api('/chats/' + current + '/typing', 'POST', {}));
 } }; $('#draft').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) {
@@ -161,17 +172,18 @@ else {
             content = `<img data-action="viewmedia:${m.id}" class="media ${m.kind === 'sticker' ? 'stickerimg' : ''}" src="${src}" alt="${m.kind === 'sticker' ? 'Figurinha' : 'Foto'}" loading="lazy">`;
         else if (m.kind === 'video')
             content = `<button class="video-preview" data-action="viewmedia:${m.id}" aria-label="Abrir vídeo"><video muted playsinline preload="metadata" src="${src}"></video><span>${icon('play')}</span></button>`;
-        else if (m.kind === 'audio')
-            content = voiceMarkup(src,m.id);
-        else
-            content = `<a href="${src}" download="${esc(m.file_name || 'arquivo')}">${icon('file')} ${esc(m.file_name || 'Documento')}</a>`;
+        else if (m.kind === 'audio') {
+            const voiceSender = mine ? me : (c?.users?.find(u => u.id === m.sender) || { id: m.sender, name: m.sender_name || c?.title });
+            content = voiceMarkup(src, m.id, avatar(voiceSender, true));
+        } else
+            content = `<a class="doc-card" href="${src}" download="${esc(m.file_name || 'arquivo')}"><span class="doc-icon">${icon('file')}</span><span class="doc-info"><b class="ellipsis">${esc(m.file_name || 'Documento')}</b><small>Documento</small></span><span class="doc-dl">${icon('download')}</span></a>`;
     }
     if (m.kind === 'poll' && m.poll) {
         const total=m.poll.options.reduce((n,o)=>n+o.votes,0);
         content += `<div class="poll"><b>${esc(m.body)}</b><small>Escolha uma opção</small>${m.poll.options.map(o=>`<button type="button" class="poll-option ${m.poll.selected===o.idx?'selected':''}" data-action="vote:${m.id}:${o.idx}"><span>${icon(m.poll.selected===o.idx?'radio-checked':'radio')} ${esc(o.label)}</span><small>${o.votes} voto(s)</small><progress max="${total||1}" value="${o.votes}"></progress></button>`).join('')}<small>${total} voto(s)</small></div>`;
     } else if (m.body)
         content += `<p class="${m.kind === 'sticker' && !m.upload_id ? 'sticker' : ''}">${formatMessage(m.body)}</p>`;
-} return `${date}${unread}<article class="bubble ${mine ? 'mine' : ''} ${grouped && !unread ? 'grouped' : 'first-bubble'}" data-key="message:${esc(m.id)}" data-message="${esc(m.id)}">${c?.kind === 'group' && !mine && (!grouped || unread) ? `<div class="sender sender-${avatarPalette({id:m.sender})}">${esc(m.sender_name)}</div>` : ''}${m.reply_to && !m.deleted ? `<button class="replyquote" data-action="quote:${m.reply_to}">${esc(quoted ? summary(quoted) : 'Mensagem anterior')}</button>` : ''}${content}<div class="meta">${m.starred ? icon('star') : ''}${m.edited ? 'editada · ' : ''}${time(m.created)} ${m.pending ? (m.failed ? button('Falhou · reenviar','retry:'+m.id,'retry') : `<span aria-label="Enviando">${icon('clock')}</span>`) : mine ? `<span class="ticks ${seen ? 'read' : ''}">${icon(seen || got ? 'check-double' : 'check')}</span>` : ''}${!m.pending ? button('', 'message:' + m.id, 'msgmenu', 'Opções da mensagem', 'more') : ''}</div>${m.reactions?.length ? `<div class="reaction">${reactionMarkup(m.reactions)}</div>` : ''}</article>`; }).join(''); syncRows(el, markup || '<div class="empty" data-key="empty"><div><img src="/logo.svg" alt=""><p>Nenhuma mensagem</p></div></div>',{newKeys:liveNewKeys}); liveNewKeys.clear(); if (bottom || near) el.scrollTop=el.scrollHeight; else el.scrollTop=oldTop; bindVoice(el); }
+} return `${date}${unread}<article class="bubble ${mine ? 'mine' : ''} ${grouped && !unread ? 'grouped' : 'first-bubble'} ${m.upload_id && !m.deleted && (m.kind === 'image' || m.kind === 'video') ? (m.body ? 'has-media' : 'has-media media-only') : ''}" data-key="message:${esc(m.id)}" data-message="${esc(m.id)}">${!m.pending ? button('', 'message:' + m.id, 'msgmenu', 'Opções da mensagem', 'more') : ''}${c?.kind === 'group' && !mine && (!grouped || unread) ? `<div class="sender sender-${avatarPalette({id:m.sender})}">${esc(m.sender_name)}</div>` : ''}${m.reply_to && !m.deleted ? `<button class="replyquote" data-action="quote:${m.reply_to}">${esc(quoted ? summary(quoted) : 'Mensagem anterior')}</button>` : ''}${content}<div class="meta">${m.starred ? icon('star') : ''}${m.edited ? 'editada · ' : ''}${time(m.created)} ${m.pending ? (m.failed ? button('Falhou · reenviar','retry:'+m.id,'retry') : `<span aria-label="Enviando">${icon('clock')}</span>`) : mine ? `<span class="ticks ${seen ? 'read' : ''}">${icon(seen || got ? 'check-double' : 'check')}</span>` : ''}</div>${m.reactions?.length ? `<div class="reaction">${reactionMarkup(m.reactions)}</div>` : ''}</article>`; }).join(''); syncRows(el, markup || '<div class="empty" data-key="empty"><div><img src="/logo.svg" alt=""><p>Nenhuma mensagem</p></div></div>',{newKeys:liveNewKeys}); liveNewKeys.clear(); if (bottom || near) el.scrollTop=el.scrollHeight; else el.scrollTop=oldTop; bindVoice(el); }
 async function refreshChats() { chats = await api('/chats'); const cue=liveFeedback.observe(chats,me?.id,current); if(cue)playSound(cue); listLoading=false; for(const id of selectedChats)if(!chats.some(c=>c.id===id))selectedChats.delete(id); if (current && !currentChat()) {
     current = null;
     messages = [];
@@ -344,10 +356,14 @@ function profile() { openPage('profile', `${modalTitle('Editar perfil')}<form id
 async function chatInfo() { const c = currentChat(); if (!c)
     return; const p = peer(c), isBlocked = c.kind === 'direct' && (await api('/blocks')).some(u => u.id === p.id); if (!me || currentChat()?.id !== c.id)
     return; openPage('chat-info', `${modalTitle(c.title)}<div class="stack"><div class="info-hero">${cavatar(c)}<h2>${esc(c.title)}</h2>${c.kind==='direct'?`<div class="info-actions">${button('Áudio','voicecall','soft','','phone')}${button('Vídeo','videocall','soft','','video')}${button('Buscar','server-search','soft','','search')}</div>`:''}</div>${c.kind === 'direct' ? `<p>@${esc(p.username)}</p><p>${esc(p.bio)}</p>${button(isBlocked ? 'Desbloquear contato' : 'Bloquear contato', (isBlocked ? 'unblock:' : 'block:') + p.id, isBlocked ? 'soft' : 'soft danger')}${!isBlocked?button('Salvar contato','save-contact:'+p.id,'soft'):''}${button('Denunciar contato','reportuser:'+p.id,'soft danger')}` : groupInfo(c)}${button('Mídia, links e documentos', 'gallery', 'soft', '', 'file')}${cancel()}</div>`); }
-async function newStatus() { openPage('status-compose', `${modalTitle('Meu status')}<form class="stack" id="statusform"><textarea name="body" placeholder="O que está acontecendo?" maxlength="700"></textarea><button type="button" class="soft" id="statusfile">Anexar foto ou vídeo</button><button class="primary">Publicar</button>${cancel()}</form>`); let upload_id; $('#statusfile').onclick = () => go(async () => { const f = await pick('image/*,video/*'); if (f) {
-    upload_id = (await upload(f)).id;
-    toast('Mídia selecionada');
-} }); $('#statusform').onsubmit = e => { e.preventDefault(); go(async () => { await api('/status', 'POST', { body: new FormData(e.target).get('body'), upload_id }); closeModal(); renderSidebar(); }); }; }
+function newStatus() {
+    openPage('status-compose', statusComposerMarkup());
+    mediaCleanup = bindStatusComposer(modal, {pick,upload,publish:data=>api('/status','POST',data),onPublished:()=>{closeModal();toast('Status publicado');renderSidebar();},onError:e=>go(()=>{throw e;})});
+}
+function manageStatuses() {
+    const own = statusList.filter(s=>s.owner===me.id);
+    openPage('status-manage', `${modalTitle('Meus status')}<div class="stack">${own.map(s=>`<div class="status-manage-row"><button class="row" data-action="storyid:${esc(s.id)}"><span class="rowbody"><b>${esc(s.body|| (s.mime?.startsWith('video/')?'Vídeo':'Foto'))}</b><small>${time(s.created)}</small></span></button>${button('','statusdelete:'+s.id,'icon danger','Apagar status','trash')}</div>`).join('')||'<p>Nenhum status ativo.</p>'}</div>`);
+}
 const stickers = ['😀', '😂', '😍', '😎', '😭', '😡', '🤔', '🤯', '🥳', '😴', '❤️', '🔥', '👍', '👋', '🎉', '💜'];
 function bindVoice(root) {
     root.querySelectorAll('.voice').forEach(v=>{
@@ -385,9 +401,11 @@ function mediaViewer(id) {
     const url=pathMedia(m.upload_id); openViewer('media-viewer', `<div class="viewer-head">${button('Fechar','close','soft')}<span>${index+1} / ${list.length}</span><a href="${url}" download="${esc(m.file_name||'midia')}">Salvar</a></div><div class="viewer-media">${m.kind==='video'?`<video controls autoplay playsinline src="${url}"></video>`:`<img src="${url}" alt="Mídia" id="zoomImage">`}</div><div class="viewer-nav">${index>0?button('Anterior','viewmedia:'+list[index-1].id,'soft'):''}${m.kind!=='video'?button('Zoom','zoom','soft'):''}${index+1<list.length?button('Próxima','viewmedia:'+list[index+1].id,'soft'):''}</div><p>${formatMessage(m.body)}</p>`);
     let startX=0; const v=modal.querySelector('.viewer-media');v.addEventListener('touchstart',e=>{startX=e.changedTouches[0].clientX;},{passive:true});v.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-startX;if(Math.abs(dx)>80){const next=list[index+(dx<0?1:-1)];if(next)mediaViewer(next.id);}},{passive:true});
 }
-function story(index) {
-    const s=statusList[index];if(!s)return closeModal();
-    openViewer('story', `<div class="story-progress ${s.mime?.startsWith('video/')?'video-story':''}"><span></span></div><div class="viewer-head"><b>${esc(s.name)}</b>${button('Fechar','close','soft')}</div><div class="viewer-media">${s.upload_id?(s.mime?.startsWith('video/')?`<video controls autoplay playsinline src="${pathMedia(s.upload_id)}"></video>`:`<img src="${pathMedia(s.upload_id)}" alt="Status">`):`<h2>${esc(s.body)}</h2>`}</div>${s.upload_id?`<p>${esc(s.body)}</p>`:''}<div class="viewer-nav">${index?button('Anterior','story:'+(index-1),'soft'):''}${index+1<statusList.length?button('Próximo','story:'+(index+1),'soft'):button('Concluir','close','soft')}</div>`); if(s.mime?.startsWith('video/'))modal.querySelector('video')?.addEventListener('ended',()=>story(index+1),{once:true});else storyTimer=setTimeout(()=>story(index+1),7000);
+function story(index, list = [...statusList]) {
+    if (!list[index]) return closeModal();
+    openViewer('story', storyMarkup(list,index));
+    modal.setAttribute('aria-label','Visualizador de status');
+    storyCleanup = bindStory(modal,{previous:()=>{if(index>0)story(index-1,list);},next:()=>story(index+1,list),close:closeModal});
 }
 let installPrompt;
 async function experienceAction(a) {
@@ -402,6 +420,7 @@ async function experienceAction(a) {
     if(a==='gallery'){gallery();return true;}
     if(a==='zoom'){$('#zoomImage')?.classList.toggle('zoomed');return true;}
     if(a.startsWith('viewmedia:')){mediaViewer(a.slice(10));return true;}
+    if(a.startsWith('storyid:')){const i=statusList.findIndex(s=>s.id===a.slice(8));if(i>=0)story(i);else toast('Status não disponível');return true;}
     if(a.startsWith('story:')){story(Number(a.slice(6)));return true;}
     if(a.startsWith('quote:')){const id=a.slice(6);let el=document.querySelector(`[data-message="${id}"]`);if(!el&&moreHistory){await fetchMessages(false,true);el=document.querySelector(`[data-message="${id}"]`);}if(el){el.scrollIntoView({block:'center'});el.classList.add('highlight-message');setTimeout(()=>el.classList.remove('highlight-message'),1500);}else toast('Mensagem fora do histórico carregado.');return true;}
     if(a.startsWith('retry:')){const item=pending.get(a.slice(6));if(item)await transmit(item);return true;}
@@ -508,7 +527,7 @@ function initExperience() {
     window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;});
     if(!window.DeltaNative&&'serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
     document.addEventListener('click',e=>{const a=e.target.closest('a[target="_blank"]');if(a&&window.DeltaNative){if(new URL(a.href).origin===location.origin){e.preventDefault();toast(a.href);}else a.removeAttribute('target');}},true);
-    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!layers.active&&closeEmoji()){e.preventDefault();return;}if(e.key==='Escape'&&layers.active){e.preventDefault();layers.back();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&me){e.preventDefault();if(current)go(()=>action('searchchat'));else $('#search')?.focus();}});
+    document.addEventListener('keydown',e=>{if(call)return;if(e.key==='Escape'&&!layers.active&&closeEmoji()){e.preventDefault();return;}if(e.key==='Escape'&&layers.active){e.preventDefault();layers.back();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&me){e.preventDefault();if(current)go(()=>action('searchchat'));else $('#search')?.focus();}});
     let gesture=null, rowGesture=null, rowTimer, timer, suppressUntil=0, micTimer, micSuppress=0;
     document.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||!e.target.closest('.compose [data-action="record"]')||record||startingRecord)return; const g={x:e.clientX,y:e.clientY,ended:false,locked:false,cancelled:false,started:false};micGesture=g;micTimer=setTimeout(()=>{g.started=true;micSuppress=Date.now()+1000;go(toggleRecord);},220);});
     document.addEventListener('pointermove',e=>{const g=micGesture;if(!g?.started||g.ended)return;if(e.clientX-g.x< -65){g.cancelled=true;g.ended=true;haptic('cancel');if(record){record.cancelled=true;record.rec.stop();}}else if(e.clientY-g.y< -65&&!g.locked){g.locked=true;haptic('lock');const h=$('#recordHint');if(h)h.textContent='Gravação travada';}});
@@ -594,9 +613,11 @@ async function action(a) { if (a.startsWith('auth-')) {
     return;
 } if (a === 'profile')
     return profile(); if (a === 'newstatus')
-    return newStatus(); if (a.startsWith('statusdelete:')) {
-    await api('/status/' + a.split(':')[1], 'DELETE');
-    return renderSidebar();
+    return newStatus(); if(a==='statusmanage') return manageStatuses(); if (a.startsWith('statusdelete:')) {
+    const id=a.split(':')[1];
+    openConfirm('delete-status', `${modalTitle('Apagar status?')}<p>Esta atualização será removida.</p><div class="stack">${button('Apagar','confirm-statusdelete:'+id,'danger soft')}${cancel()}</div>`);return;
+} if(a.startsWith('confirm-statusdelete:')) {
+    await api('/status/'+a.split(':')[1],'DELETE'); closeModal(); return renderSidebar();
 } if (a === 'stars') {
     const list = await api('/stars');
     openPage('stars', `${modalTitle('Mensagens favoritas')}<div class="stack">${list.map(m => `<button class="row" data-action="staropen:${m.chat_id}"><div class="rowbody">${esc(summary(m))}<br><small>${esc(m.sender_name)} · ${day(m.created)}</small></div></button>`).join('') || '<p>Nenhuma mensagem favorita.</p>'}${cancel()}</div>`);
@@ -640,7 +661,7 @@ async function action(a) { if (a.startsWith('auth-')) {
     const [, target, kind] = a.split(':');
     return startCall(target, kind);
 } if (a === 'acceptcall')
-    return acceptCall(); if (a === 'endcall')
+    return acceptCall(); if(a==='flipcall')return flipCamera(); if (a === 'endcall')
     return finishCall(true); if (a === 'mutecall' || a === 'cameracall') {
     if (!call)
         return;

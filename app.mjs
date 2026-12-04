@@ -6,6 +6,10 @@ import { json } from './utils/http.mjs';
 import { security } from './middlewares/security.mjs';
 import { route } from './routes/index.mjs';
 const staticFiles = {
+    '/screens/status.js': ['screens/status.js', 'text/javascript; charset=utf-8'],
+    '/screens/call-view.js': ['screens/call-view.js', 'text/javascript; charset=utf-8'],
+    '/css/polish.css': ['css/polish.css', 'text/css; charset=utf-8'],
+
     '/js/sound.js': ['js/sound.js', 'text/javascript; charset=utf-8'],
     '/js/haptics.js': ['js/haptics.js', 'text/javascript; charset=utf-8'],
     '/js/live-feedback.js': ['js/live-feedback.js', 'text/javascript; charset=utf-8'],

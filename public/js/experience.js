@@ -20,6 +20,7 @@ export function localSet(key, value) { try { localStorage.setItem('dc:' + key, J
 export function applyTheme(mode = localGet('theme', 'dark')) {
     document.documentElement.dataset.theme = mode === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : mode;
     document.documentElement.dataset.wallpaper = localGet('wallpaper', 'pattern');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content',document.documentElement.dataset.theme==='light'?'#ffffff':'#172135');
 }
 export const emojiGroups = {
     'Rostos': [['😀','feliz sorriso'],['😂','risada'],['🤣','rindo'],['😍','amor'],['🥰','carinho'],['😎','óculos'],['🤔','pensando'],['😭','choro'],['😡','raiva'],['😴','sono'],['😮','surpresa'],['🙄','olhos'],['🥳','festa'],['🤯','choque'],['😅','suor'],['😉','piscada'],['😇','anjo'],['🤩','estrela']],
@@ -35,8 +36,8 @@ export function emojiResults(group, query, recent = []) {
     return group === 'Recentes' ? recent.map(e => [e, e]) : emojiGroups[group] || [];
 }
 export function duration(seconds) { const s = Math.max(0, Math.floor(Number(seconds) || 0)); return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; }
-export function voiceMarkup(src, id) {
-    return `<div class="voice"><button type="button" data-action="play:${esc(id)}" aria-label="Reproduzir áudio">${icon('play')}</button><div class="voicebody"><div class="waveform-track"><svg class="waveform" aria-hidden="true" preserveAspectRatio="none"></svg><input class="voice-seek" type="range" min="0" max="1000" value="0" aria-label="Posição do áudio"></div><small class="voice-time">0:00</small></div><button class="speed" type="button" data-action="speed:${esc(id)}" aria-label="Velocidade de reprodução">1×</button><audio preload="metadata" src="${esc(src)}" hidden></audio></div>`;
+export function voiceMarkup(src, id, senderHtml = '') {
+    return `<div class="voice">${senderHtml ? `<span class="voice-avatar">${senderHtml}<span class="voice-mic-badge">${icon('mic')}</span></span>` : ''}<button type="button" data-action="play:${esc(id)}" aria-label="Reproduzir áudio">${icon('play')}</button><div class="voicebody"><div class="waveform-track"><svg class="waveform" aria-hidden="true" preserveAspectRatio="none"></svg><input class="voice-seek" type="range" min="0" max="1000" value="0" aria-label="Posição do áudio"></div><small class="voice-time">0:00</small></div><button class="speed" type="button" data-action="speed:${esc(id)}" aria-label="Velocidade de reprodução">1×</button><audio preload="metadata" src="${esc(src)}" hidden></audio></div>`;
 }
 export function mergePending(server, pending) {
     const confirmed = new Set(server.map(m => m.client_id).filter(Boolean));
