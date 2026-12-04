@@ -1,0 +1,34 @@
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { root, origin } from './config/env.mjs';
+import { json } from './utils/http.mjs';
+import { security } from './middlewares/security.mjs';
+import { route } from './routes/index.mjs';
+const staticFiles = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'], '/logo.svg': ['logo.svg', 'image/svg+xml'] };
+export function createApp() {
+    const server = http.createServer(async (req, res) => {
+        try {
+            const url = new URL(req.url, origin), path = url.pathname, method = req.method, ip = (['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) && req.headers['x-real-ip']) || req.socket.remoteAddress;
+            security(req, res, method);
+            if (method === 'GET' && staticFiles[path]) {
+                const [file, mime] = staticFiles[path];
+                res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' });
+                return res.end(await readFile(join(root, 'public', file)));
+            }
+            if (method === 'GET' && path === '/health')
+                return json(res, 200, { ok: true });
+            await route({ req, res, url, path, method, ip });
+        }
+        catch (e) {
+            if (!e.status)
+                console.error(e.message);
+            if (!res.headersSent && !res.destroyed)
+                json(res, e.status || 500, { error: e.status ? e.message : 'Erro interno' });
+            else if (!res.writableEnded)
+                res.end();
+        }
+    });
+    server.requestTimeout = 120000;
+    return server;
+}

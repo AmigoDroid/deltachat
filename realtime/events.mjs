@@ -1,0 +1,11 @@
+import { clients, push } from './clients.mjs';
+import { chatUsers, peers, blocked } from '../models/chat.model.mjs';
+export function broadcastChat(id, type, data = {}) {
+    for (const u of chatUsers(id))
+        push(u, type, { chat_id: id, ...data });
+}
+export function presence(id) {
+    for (const p of peers(id))
+        if (!blocked(p, id))
+            push(p, 'presence', { user_id: id, online: clients.has(id) });
+}

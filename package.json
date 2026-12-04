@@ -1,0 +1,15 @@
+{
+  "name": "deltachat",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "check": "node scripts/check.mjs",
+    "migrate": "node --env-file-if-exists=.env scripts/migrate.mjs"
+  }
+}

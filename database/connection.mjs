@@ -1,0 +1,10 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { dir, media } from '../config/env.mjs';
+import { migrate } from './migrate.mjs';
+mkdirSync(media, { recursive: true, mode: 0o700 });
+export const db = new DatabaseSync(join(dir, 'chat.sqlite'));
+db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+migrate(db);
+export const one = (s, ...p) => db.prepare(s).get(...p), all = (s, ...p) => db.prepare(s).all(...p), run = (s, ...p) => db.prepare(s).run(...p);
