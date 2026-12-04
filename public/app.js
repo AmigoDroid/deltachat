@@ -1,23 +1,26 @@
 import { esc, pathMedia, time, day, uuid } from './js/utils.js';
 import { brand, avatar, button, summary } from './js/components.js';
-import { pick, upload } from './js/media.js';
+import { pick, upload, compressImage } from './js/media.js';
 import { request } from './js/http.js';
 import { call, initCalls, startCall, renderCall, callEvent, acceptCall, finishCall } from './js/calls.js';
 import { iconFor } from './js/icons.js';
+import { formatMessage, localGet, localSet, applyTheme, emojiGroups, emojiResults, duration, voiceMarkup, mergePending } from './js/experience.js';
+const pending = new Map(), scrolls = new Map(), typingChats = new Map();
+let unreadBoundary = 0, moreHistory = true, loadingOlder = false, chatQuery = '', statusList = [], storyTimer, mediaCleanup = null;
 const $ = s => document.querySelector(s), app = $('#app'), modal = $('#modal');
 let me, chats = [], current = null, messages = [], receipts = [], tab = 'chats', filter = 'all', search = '', events, reply = null, toastTimer, typingTimer, lastTyping = 0, loadSeq = 0, refreshTimer, refreshMessagesPending = false, readTimer, record = null, delivered = new Map(), online = false;
 const peer = c => c?.users?.find(u => u.id !== me?.id), cavatar = c => avatar(c.kind === 'direct' ? peer(c) : { title: c.title }), currentChat = () => chats.find(c => c.id === current);
 function api(url, method = 'GET', data) { return request(url, method, data, () => { if (me) {
     events?.close();
-    me = null;
+    pending.clear(); scrolls.clear(); me = null;
     window.DeltaNative?.signedOut();
     auth();
 } }); }
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.hidden = true, 3300); }
 const go = (fn) => Promise.resolve().then(fn).catch(e => toast(e.message || 'Erro'));
-function showModal(html) { modal.innerHTML = html; if (!modal.open)
+function showModal(html) { clearTimeout(storyTimer); if (mediaCleanup) { mediaCleanup(); mediaCleanup = null; } modal.classList.remove('context-sheet','viewer'); modal.innerHTML = html; if (!modal.open)
     modal.showModal(); }
-function closeModal() { if (modal.open)
+function closeModal() { clearTimeout(storyTimer); if (mediaCleanup) { mediaCleanup(); mediaCleanup = null; } modal.classList.remove('context-sheet','viewer'); if (modal.open)
     modal.close(); }
 const modalTitle = t => `<h2>${esc(t)}</h2>`;
 const cancel = () => button('Cancelar', 'close', 'soft');
@@ -83,7 +86,7 @@ finally {
 function shell() { app.className = current ? 'chatopen' : ''; app.innerHTML = `<aside class="sidebar"><header class="top">${brand()}${button('⋮', 'topmenu', 'icon', 'Menu')}</header><div id="connection" class="connection"></div><div id="sidebarControls"></div><div id="items" class="items"></div><div id="fab"></div><nav class="nav">${[['chats', '◉', 'Conversas'], ['status', '◌', 'Status'], ['calls', '☎', 'Chamadas'], ['settings', '⚙', 'Perfil']].map(([t, i, l]) => `<button data-action="tab-${t}" class="${tab === t ? 'active' : ''}"><span>${iconFor(i, 'tab-' + t) || i}</span>${l}</button>`).join('')}</nav></aside><main class="chat" id="chat"></main>`; renderConnection(); renderSidebar(); renderChat(); }
 function renderConnection() { const c = $('#connection'); if (c)
     c.textContent = online ? '' : 'Reconectando…'; }
-function chatRow(c) { return `<button class="row ${c.id === current ? 'selected' : ''}" data-action="open:${c.id}">${cavatar(c)}<div class="rowbody"><div class="rowtitle"><span class="ellipsis">${c.pinned ? '◆ ' : ''}${esc(c.title)}</span><small>${c.last ? time(c.last.created) : ''}</small></div><div class="rowmeta"><small class="ellipsis">${c.last?.sender === me.id ? 'Você: ' : ''}${esc(summary(c.last))}</small>${c.unread ? `<span class="unread">${c.unread}</span>` : c.muted ? '◌' : ''}</div></div></button>`; }
+function chatRow(c) { return `<button class="row ${c.id === current ? 'selected' : ''}" data-action="open:${c.id}">${cavatar(c)}<div class="rowbody"><div class="rowtitle"><span class="ellipsis">${c.pinned ? '◆ ' : ''}${esc(c.title)}</span><small>${c.last ? time(c.last.created) : ''}</small></div><div class="rowmeta"><small class="ellipsis">${typingChats.has(c.id) ? 'Digitando…' : ''}${!typingChats.has(c.id) ? `${c.last?.sender === me.id ? 'Você: ' : ''}${esc(summary(c.last))}` : ''}</small>${c.muted ? '<span aria-label="Silenciada">🔕</span>' : ''}${c.unread ? `<span class="unread">${c.unread}</span>` : ''}</div></div></button>`; }
 function renderSidebar() { const controls = $('#sidebarControls'), items = $('#items'), fab = $('#fab'); if (!items)
     return; document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.action === 'tab-' + tab)); fab.innerHTML = ''; if (tab === 'chats') {
     if (!$('#search')) {
@@ -95,7 +98,7 @@ function renderSidebar() { const controls = $('#sidebarControls'), items = $('#i
     fab.innerHTML = button('✎', 'new', 'primary fab', 'Nova conversa');
     return;
 } controls.innerHTML = ''; if (tab === 'settings') {
-    items.innerHTML = `<div class="profilehead">${avatar(me)}<h2>${esc(me.name)}</h2><p class="muted">@${esc(me.username)}</p><p>${esc(me.bio || 'Disponível no DeltaChat')}</p></div><div class="section">${button('Editar perfil', 'profile', 'soft')}${button('Mensagens favoritas', 'stars', 'soft')}${button('Contatos bloqueados', 'blocks', 'soft')}${button('Sair da conta', 'logout', 'soft danger')}</div>`;
+    items.innerHTML = `<div class="profilehead">${avatar(me)}<h2>${esc(me.name)}</h2><p class="muted">@${esc(me.username)}</p><p>${esc(me.bio || 'Disponível no DeltaChat')}</p></div><div class="section">${button('Editar perfil', 'profile', 'soft')}${button('Aparência', 'appearance', 'soft')}${!window.DeltaNative ? button('Instalar app', 'install', 'soft') : ''}${button('Mensagens favoritas', 'stars', 'soft')}${button('Contatos bloqueados', 'blocks', 'soft')}${button('Sair da conta', 'logout', 'soft danger')}</div>`;
     return;
 } if (tab === 'calls') {
     items.innerHTML = '<div class="section"><h2>Chamadas</h2><small>Histórico de áudio e vídeo</small></div><div id="tabdata"></div>';
@@ -103,43 +106,44 @@ function renderSidebar() { const controls = $('#sidebarControls'), items = $('#i
         return; d.innerHTML = list.map(c => `<button class="row" data-action="callagain:${c.caller === me.id ? c.callee : c.caller}:${c.kind}">${avatar({ name: c.caller === me.id ? c.callee_name : c.caller_name })}<div class="rowbody"><div class="rowtitle">${esc(c.caller === me.id ? c.callee_name : c.caller_name)} ${c.kind === 'video' ? '▣' : '☎'}</div><small>${day(c.created)} ${time(c.created)} · ${esc(({ missed: 'Perdida', declined: 'Recusada', cancelled: 'Cancelada', ended: 'Encerrada', ringing: 'Chamando', accepted: 'Em chamada' })[c.state] || c.state)}</small></div></button>`).join('') || '<div class="empty">Nenhuma chamada ainda.</div>'; });
     return;
 } items.innerHTML = '<div class="section"><h2>Atualizações</h2><small>Status que desaparecem em 24 horas.</small><button class="primary" data-action="newstatus">＋ Meu status</button><div id="tabdata"></div></div>'; go(async () => { const list = await api('/status'), d = $('#tabdata'); if (tab !== 'status' || !d)
-    return; d.innerHTML = list.map(s => `<article class="statuscard"><div class="rowtitle">${esc(s.name)} <small>${time(s.created)}</small></div>${s.upload_id ? (s.mime?.startsWith('video/') ? `<video controls playsinline src="${pathMedia(s.upload_id)}"></video>` : `<img src="${pathMedia(s.upload_id)}" alt="Status">`) : ''}<p>${esc(s.body)}</p>${s.owner === me.id ? button('Apagar', 'statusdelete:' + s.id, 'soft danger') : ''}</article>`).join('') || '<p class="muted">Nenhum status por enquanto.</p>'; }); }
+    return; statusList=list; d.innerHTML = list.map((s,i) => `<article class="statuscard"><button class="story-open" data-action="story:${i}">Ver status</button><div class="rowtitle">${esc(s.name)} <small>${time(s.created)}</small></div>${s.upload_id ? (s.mime?.startsWith('video/') ? `<video controls playsinline src="${pathMedia(s.upload_id)}"></video>` : `<img src="${pathMedia(s.upload_id)}" alt="Status">`) : ''}<p>${esc(s.body)}</p>${s.owner === me.id ? button('Apagar', 'statusdelete:' + s.id, 'soft danger') : ''}</article>`).join('') || '<p class="muted">Nenhum status por enquanto.</p>'; }); }
 function renderChatList() { const items = $('#items'); if (!items)
     return; const list = chats.filter(c => (filter === 'archived' ? c.archived : !c.archived) && (filter !== 'unread' || c.unread) && (filter !== 'groups' || c.kind === 'group') && (!search || (c.title + ' ' + (peer(c)?.username || '')).toLowerCase().includes(search.toLowerCase()))); items.innerHTML = list.map(chatRow).join('') || '<div class="empty">Nenhuma conversa. Toque no botão para encontrar alguém.</div>'; }
 function renderChat() { const el = $('#chat'), c = currentChat(); if (!el)
     return; if (!c) {
     el.innerHTML = `<div class="empty"><div><img src="/logo.svg" alt=""><h2>DeltaChat</h2><p>Selecione uma conversa para começar.</p></div></div>`;
     return;
-} const p = peer(c); el.innerHTML = `<header class="chathead">${button('‹', 'back', 'icon back', 'Voltar')}${cavatar(c)}<div class="rowbody" data-action="chatinfo"><div class="ellipsis"><b>${esc(c.title)}</b></div><small id="presence" class="${p?.online ? 'online' : ''}">${esc(c.kind === 'group' ? `${c.users.length} participantes` : p?.online ? 'online' : p?.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline')}</small></div>${c.kind === 'direct' ? button('☎', 'voicecall', 'icon', 'Chamada de áudio') + button('▣', 'videocall', 'icon', 'Chamada de vídeo') : ''}${button('⋮', 'chatmenu', 'icon', 'Menu da conversa')}</header><div id="messages" class="messagearea"></div><div id="replybar" class="replybar" hidden></div><div class="compose">${button('☺', 'stickers', 'icon', 'Figurinhas e emojis')}${button('＋', 'attach', 'icon', 'Anexar arquivo')}<textarea id="draft" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>${button('🎙', 'record', 'primary', 'Gravar áudio')}${button('➤', 'send', 'primary', 'Enviar')}</div>`; $('#draft').oninput = e => { const d = e.target; d.style.height = 'auto'; d.style.height = Math.min(d.scrollHeight, 110) + 'px'; if (Date.now() - lastTyping > 2500) {
+} const p = peer(c); el.innerHTML = `<header class="chathead">${button('‹', 'back', 'icon back', 'Voltar')}${cavatar(c)}<div class="rowbody" data-action="chatinfo"><div class="ellipsis"><b>${esc(c.title)}</b></div><small id="presence" class="${p?.online ? 'online' : ''}">${esc(c.kind === 'group' ? `${c.users.length} participantes` : p?.online ? 'online' : p?.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline')}</small></div>${c.kind === 'direct' ? button('☎', 'voicecall', 'icon', 'Chamada de áudio') + button('▣', 'videocall', 'icon', 'Chamada de vídeo') : ''}${button('⋮', 'chatmenu', 'icon', 'Menu da conversa')}</header><div id="chatSearch" class="chat-search" hidden><input id="messageSearch" placeholder="Buscar no histórico carregado" aria-label="Buscar mensagens"><button data-action="searchclose">Fechar</button></div><div id="messages" class="messagearea"></div><button id="jumpLatest" class="jump-latest" data-action="latest" hidden aria-label="Última mensagem">↓</button><div id="replybar" class="replybar" hidden></div><div class="compose">${button('☺', 'stickers', 'icon', 'Figurinhas e emojis')}${button('＋', 'attach', 'icon', 'Anexar arquivo')}<textarea id="draft" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>${button('🎙', 'record', 'primary', 'Gravar áudio')}${button('➤', 'send', 'primary', 'Enviar')}</div>`; $('#draft').value = localGet('draft:'+me.id+':'+current,''); $('#draft').oninput = e => { localSet('draft:'+me.id+':'+current,e.target.value); updateComposer(); const d = e.target; d.style.height = 'auto'; d.style.height = Math.min(d.scrollHeight, 110) + 'px'; if (Date.now() - lastTyping > 2500) {
     lastTyping = Date.now();
     go(() => api('/chats/' + current + '/typing', 'POST', {}));
 } }; $('#draft').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     go(sendText);
-} }; renderMessages(true); renderReply(); }
+} }; $('#messageSearch').oninput = e => { chatQuery=e.target.value; renderMessages(); }; $('#messages').onscroll = () => { const m=$('#messages'); if (!m) return; scrolls.set(current,m.scrollTop); $('#jumpLatest').hidden=m.scrollHeight-m.scrollTop-m.clientHeight<120; if(m.scrollHeight>m.clientHeight+20 && m.scrollTop<35 && moreHistory && messages.length && !loadingOlder && !chatQuery) go(()=>fetchMessages(false,true)); }; updateComposer(); renderMessages(true); renderReply(); }
+function updateComposer() { const d=$('#draft'); if(!d)return; const send=$('[data-action="send"]'), mic=$('[data-action="record"]'); if(send) send.hidden=!!record||!d.value.trim(); if(mic) mic.hidden=!!d.value.trim()&&!record; }
 function renderReply() { const el = $('#replybar'); if (!el)
     return; el.hidden = !reply; el.innerHTML = reply ? `<div class="ellipsis">Respondendo: ${esc(summary(reply))}</div>${button('×', 'replycancel', 'icon', 'Cancelar resposta')}` : ''; }
 function renderMessages(bottom = false) { const el = $('#messages'); if (!el)
-    return; const oldHeight = el.scrollHeight, oldTop = el.scrollTop, near = oldHeight - oldTop - el.clientHeight < 100; let prev = ''; const c = currentChat(); el.innerHTML = (messages.length >= 50 ? button('Carregar anteriores', 'older', 'soft') : '') + messages.map(m => { const d = day(m.created), date = d !== prev ? `<div class="day">${d}</div>` : ''; prev = d; const mine = m.sender === me.id, others = receipts.filter(r => r.user_id !== me.id), seen = others.length && others.every(r => r.read_seq >= m.seq), got = others.length && others.every(r => r.delivered_seq >= m.seq), quoted = messages.find(x => x.id === m.reply_to); let content = ''; if (m.deleted)
+    return; const playing=[...el.querySelectorAll('.voice audio')].filter(a=>!a.paused).map(a=>({a,id:a.closest('[data-message]').dataset.message,t:a.currentTime,rate:a.playbackRate})); const oldHeight = el.scrollHeight, oldTop = el.scrollTop, near = oldHeight - oldTop - el.clientHeight < 100; let prev = '', unreadShown=false; const c = currentChat(); const visible = mergePending(messages,[...pending.values()].filter(m=>m.chat_id===current)).filter(m=>!chatQuery||String(m.body||'').toLowerCase().includes(chatQuery.toLowerCase())); el.innerHTML = (moreHistory && messages.length >= 50 ? button('Carregar anteriores', 'older', 'soft') : '') + visible.map(m => { const d = day(m.created), date = d !== prev ? `<div class="day">${d}</div>` : ''; prev = d; const unread = !unreadShown && unreadBoundary && m.seq>unreadBoundary && m.sender!==me.id && !m.pending ? (unreadShown=true,'<div class="unread-divider">Mensagens não lidas</div>') : ''; const mine = m.sender === me.id, others = receipts.filter(r => r.user_id !== me.id), seen = others.length && others.every(r => r.read_seq >= m.seq), got = others.length && others.every(r => r.delivered_seq >= m.seq), quoted = messages.find(x => x.id === m.reply_to); let content = ''; if (m.deleted)
     content = '<p class="muted">Mensagem apagada</p>';
 else {
     if (m.upload_id) {
         const src = pathMedia(m.upload_id);
         if (m.kind === 'image' || m.kind === 'sticker')
-            content = `<img class="media ${m.kind === 'sticker' ? 'stickerimg' : ''}" src="${src}" alt="${m.kind === 'sticker' ? 'Figurinha' : 'Foto'}" loading="lazy">`;
+            content = `<img data-action="viewmedia:${m.id}" class="media ${m.kind === 'sticker' ? 'stickerimg' : ''}" src="${src}" alt="${m.kind === 'sticker' ? 'Figurinha' : 'Foto'}" loading="lazy">`;
         else if (m.kind === 'video')
-            content = `<video controls playsinline preload="metadata" src="${src}"></video>`;
+            content = `<button class="video-preview" data-action="viewmedia:${m.id}" aria-label="Abrir vídeo"><video muted playsinline preload="metadata" src="${src}"></video><span>▶</span></button>`;
         else if (m.kind === 'audio')
-            content = `<audio controls preload="metadata" src="${src}"></audio>`;
+            content = voiceMarkup(src,m.id);
         else
             content = `<a href="${src}" download="${esc(m.file_name || 'arquivo')}">▤ ${esc(m.file_name || 'Documento')}</a>`;
     }
     if (m.body)
-        content += `<p class="${m.kind === 'sticker' && !m.upload_id ? 'sticker' : ''}">${esc(m.body)}</p>`;
-} return `${date}<article class="bubble ${mine ? 'mine' : ''}" data-message="${m.id}">${c?.kind === 'group' && !mine ? `<div class="sender">${esc(m.sender_name)}</div>` : ''}${m.reply_to && !m.deleted ? `<div class="replyquote">${esc(quoted ? summary(quoted) : 'Mensagem anterior')}</div>` : ''}${content}<div class="meta">${m.starred ? '★ ' : ''}${m.edited ? 'editada · ' : ''}${time(m.created)} ${mine ? `<span class="ticks ${seen ? 'read' : ''}">${seen || got ? '✓✓' : '✓'}</span>` : ''}${button('⋮', 'message:' + m.id, 'msgmenu', 'Opções da mensagem')}</div>${m.reactions?.length ? `<div class="reaction">${m.reactions.map(r => esc(r.emoji)).join(' ')}</div>` : ''}</article>`; }).join(''); if (bottom || near)
+        content += `<p class="${m.kind === 'sticker' && !m.upload_id ? 'sticker' : ''}">${formatMessage(m.body)}</p>`;
+} return `${date}${unread}<article class="bubble ${mine ? 'mine' : ''}" data-message="${m.id}">${c?.kind === 'group' && !mine ? `<div class="sender">${esc(m.sender_name)}</div>` : ''}${m.reply_to && !m.deleted ? `<button class="replyquote" data-action="quote:${m.reply_to}">${esc(quoted ? summary(quoted) : 'Mensagem anterior')}</button>` : ''}${content}<div class="meta">${m.starred ? '★ ' : ''}${m.edited ? 'editada · ' : ''}${time(m.created)} ${m.pending ? (m.failed ? button('Falhou · reenviar','retry:'+m.id,'retry') : '<span aria-label="Enviando">◷</span>') : mine ? `<span class="ticks ${seen ? 'read' : ''}">${seen || got ? '✓✓' : '✓'}</span>` : ''}${!m.pending ? button('⋮', 'message:' + m.id, 'msgmenu', 'Opções da mensagem') : ''}</div>${m.reactions?.length ? `<div class="reaction">${m.reactions.map(r => esc(r.emoji)).join(' ')}</div>` : ''}</article>`; }).join(''); if (bottom || near)
     el.scrollTop = el.scrollHeight;
 else
-    el.scrollTop = oldTop; }
+    el.scrollTop = oldTop; bindVoice(el); for(const p of playing){const a=el.querySelector(`[data-message="${p.id}"] .voice audio`);if(a&&a.src===p.a.src){p.a.pause();a.playbackRate=p.rate;a.currentTime=p.t;a.play().catch(()=>{});}} }
 async function refreshChats() { chats = await api('/chats'); if (current && !currentChat()) {
     current = null;
     messages = [];
@@ -154,8 +158,8 @@ async function refreshChats() { chats = await api('/chats'); if (current && !cur
         api('/chats/' + c.id + '/read', 'POST', { seq: c.last.seq, delivered_only: true }).catch(() => delivered.delete(c.id));
     } }
 async function fetchMessages(bottom = false, older = false) { const cid = current; if (!cid)
-    return; const token = ++loadSeq, before = older && messages.length ? '?before=' + messages[0].seq : '', r = await api('/chats/' + cid + '/messages' + before); if (cid !== current || token !== loadSeq)
-    return; const el = $('#messages'), oldHeight = el?.scrollHeight || 0; messages = older ? [...r.messages, ...messages] : [...messages.filter(m => r.messages.length && m.seq < r.messages[0].seq), ...r.messages]; receipts = r.receipts; const signature = JSON.stringify(messages); if (older || bottom || el?.dataset.signature !== signature) {
+    return; if(older && loadingOlder) return; if(older) loadingOlder=true; const token = ++loadSeq, before = older && messages.length ? '?before=' + messages[0].seq : '', r = await api('/chats/' + cid + '/messages' + before).finally(()=>{if(older)loadingOlder=false;}); if (cid !== current || token !== loadSeq)
+    return; const el = $('#messages'), oldHeight = el?.scrollHeight || 0; if(older || !messages.length) moreHistory=r.messages.length===50; messages = older ? [...r.messages, ...messages] : [...messages.filter(m => r.messages.length && m.seq < r.messages[0].seq), ...r.messages]; receipts = r.receipts; for(const m of r.messages)if(m.client_id)pending.delete(m.client_id); const signature = JSON.stringify(messages); if (older || bottom || el?.dataset.signature !== signature) {
     renderMessages(bottom);
     if (el)
         el.dataset.signature = signature;
@@ -171,7 +175,7 @@ else {
         tick.classList.toggle('read', !!seen);
     }
 } ; if (older && el)
-    el.scrollTop = el.scrollHeight - oldHeight; if (!document.hidden && messages.length) {
+    el.scrollTop += el.scrollHeight - oldHeight; if (!document.hidden && messages.length && me) {
     const seq = messages.at(-1).seq, read = receipts.find(x => x.user_id === me.id)?.read_seq || 0;
     if (seq > read) {
         clearTimeout(readTimer);
@@ -179,12 +183,12 @@ else {
             go(() => api('/chats/' + cid + '/read', 'POST', { seq })); }, 250);
     }
 } }
-async function openChat(id) { current = id; messages = []; receipts = []; reply = null; tab = 'chats'; if (!currentChat())
-    await refreshChats(); shell(); await fetchMessages(true); }
+async function openChat(id) { if(record||startingRecord) throw Error('Finalize a gravação antes de trocar de conversa'); const savedScroll=scrolls.get(id); current = id; chatQuery=''; moreHistory=true; unreadBoundary=currentChat()?.unread ? currentChat().read_seq || -1 : 0; messages = []; receipts = []; reply = null; tab = 'chats'; if (!currentChat())
+    await refreshChats(); shell(); await fetchMessages(true); if(savedScroll!==undefined&&$('#messages')) $('#messages').scrollTop=savedScroll; }
 function scheduleRefresh(msg = false) { refreshMessagesPending ||= msg; clearTimeout(refreshTimer); refreshTimer = setTimeout(() => go(async () => { const fetch = refreshMessagesPending; refreshMessagesPending = false; await refreshChats(); if (current && fetch)
     await fetchMessages(); }), 110); }
 function connect() { events?.close(); events = new EventSource('/api/events'); events.onopen = () => { online = true; renderConnection(); scheduleRefresh(true); }; events.onerror = () => { online = false; renderConnection(); }; events.onmessage = e => { const d = JSON.parse(e.data); if (d.type.startsWith('call:'))
-    return go(() => callEvent(d)); if (d.type === 'typing' && d.chat_id === current && $('#presence')) {
+    return go(() => callEvent(d)); if(d.type==='typing'){ const stamp=Date.now(); typingChats.set(d.chat_id,stamp); if(tab==='chats')renderChatList(); setTimeout(()=>{if(typingChats.get(d.chat_id)===stamp){typingChats.delete(d.chat_id);if(tab==='chats')renderChatList();}},3000); } if (d.type === 'typing' && d.chat_id === current && $('#presence')) {
     const p = $('#presence');
     p.dataset.typing = '1';
     p.textContent = d.name + ' digitando…';
@@ -204,40 +208,65 @@ else if (d.type === 'presence')
     scheduleRefresh();
 else if (d.type === 'status' && tab === 'status')
     renderSidebar(); }; }
-function start() { tab = 'chats'; current = null; chats = []; messages = []; delivered.clear(); shell(); connect(); window.DeltaNative?.authenticated(); go(refreshChats); }
-async function send(kind, body = '', upload_id = null) { const cid = current; if (!cid)
-    throw Error('Abra uma conversa'); const draftReply = reply?.id || null; await api('/chats/' + cid + '/messages', 'POST', { kind, body, upload_id, reply_to: draftReply, client_id: uuid() }); if (cid === current) {
-    reply = null;
-    renderReply();
-    await fetchMessages(true);
-} await refreshChats(); }
-async function sendText() { const d = $('#draft'), text = d?.value.trim(); if (!text)
-    return; const cid = current; d.value = ''; try {
-    await send('text', text);
+function start() { pending.clear(); scrolls.clear(); typingChats.clear(); tab = 'chats'; current = null; chats = []; messages = []; delivered.clear(); shell(); connect(); window.DeltaNative?.authenticated(); go(refreshChats); }
+async function send(kind, body = '', upload_id = null) {
+    const cid=current; if(!cid) throw Error('Abra uma conversa');
+    const id=uuid(), item={id,client_id:id,chat_id:cid,sender:me.id,kind,body,upload_id,reply_to:reply?.id||null,created:Date.now(),pending:true};
+    pending.set(id,item); reply=null; renderReply(); renderMessages(true); await transmit(item);
 }
-catch (e) {
-    if (cid === current && $('#draft') && !$('#draft').value)
-        $('#draft').value = text;
-    throw e;
-} }
-async function attach(kind) { closeModal(); const cid = current, f = await pick(({ image: 'image/*', video: 'video/*', audio: 'audio/*', sticker: 'image/png,image/webp,image/jpeg', file: '*/*' })[kind]); if (!f)
-    return; toast('Enviando arquivo…'); const u = await upload(f); if (current !== cid)
-    throw Error('Conversa mudou; arquivo não enviado'); await send(kind, '', u.id); }
-async function toggleRecord() { if (call)
-    throw Error('Encerre a chamada antes de gravar áudio'); if (record) {
-    record.rec.stop();
-    return;
-} if (!navigator.mediaDevices || !window.MediaRecorder)
-    throw Error('Gravação indisponível neste dispositivo'); const cid = current, stream = await navigator.mediaDevices.getUserMedia({ audio: true }); if (current !== cid) {
-    stream.getTracks().forEach(t => t.stop());
-    return;
-} const rec = new MediaRecorder(stream), chunks = []; record = { rec, stream, cid }; const recordLimit = setTimeout(() => { if (rec.state === 'recording')
-    rec.stop(); }, 300000); rec.ondataavailable = e => { if (e.data.size)
-    chunks.push(e.data); }; rec.onstop = () => { clearTimeout(recordLimit); stream.getTracks().forEach(t => t.stop()); record = null; const b = $('[data-action="record"]'); if (b)
-    b.innerHTML = iconFor('🎙', 'record'); go(async () => { if (cid !== current)
-    throw Error('Gravação descartada: conversa mudou'); const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' }), f = new File([blob], 'audio.' + (blob.type.includes('mp4') ? 'm4a' : 'webm'), { type: blob.type }); const u = await upload(f); if (cid === current)
-    await send('audio', '', u.id); }); }; rec.start(); const b = $('[data-action="record"]'); if (b)
-    b.innerHTML = iconFor('■', 'record'); toast('Gravando. Toque no quadrado para enviar.'); }
+async function transmit(item) {
+    if(item.sending)return; item.sending=true; item.failed=false; if(current===item.chat_id)renderMessages();
+    try {
+        const m=await api('/chats/'+item.chat_id+'/messages','POST',{kind:item.kind,body:item.body,upload_id:item.upload_id,reply_to:item.reply_to,client_id:item.client_id});
+        pending.delete(item.id); if(me?.id===item.sender&&current===item.chat_id){ if(!messages.some(x=>x.id===m.id))messages.push(m); messages.sort((a,b)=>a.seq-b.seq); renderMessages(); }
+        if(me?.id===item.sender)go(refreshChats);
+    } catch(e) { item.failed=true; if(me?.id===item.sender&&current===item.chat_id)renderMessages(); toast(e.message||'Falha no envio'); }
+    finally {item.sending=false;}
+}
+async function sendText() {
+    const d=$('#draft'), text=d?.value.trim(); if(!text)return;
+    d.value=''; localSet('draft:'+me.id+':'+current,''); updateComposer(); await send('text',text);
+}
+async function attach(kind) {
+    closeModal(); const cid=current, selected=await pick(({image:'image/*',video:'video/*',audio:'audio/*',sticker:'image/png,image/webp,image/jpeg',file:'*/*'})[kind],true);
+    if(!selected.length||current!==cid||!me)return; previewFiles(selected.slice(0,10),kind,cid);
+}
+function previewFiles(files,kind,cid) {
+    const owner=me.id, urls=files.map(f=>URL.createObjectURL(f)), rotations=files.map(()=>0), controller=new AbortController();
+    showModal(`${modalTitle('Prévia do envio')}<div class="stack"><div class="media-previews">${files.map((f,i)=>`<div>${f.type.startsWith('image/')?`<img src="${urls[i]}" alt="Prévia ${i+1}">`:f.type.startsWith('video/')?`<video src="${urls[i]}" controls playsinline></video>`:`<p>${esc(f.name)}</p>`}${f.type.startsWith('image/')?`<button data-rotate="${i}" class="soft">Girar</button>`:''}</div>`).join('')}</div><textarea id="caption" placeholder="Legenda" maxlength="8000"></textarea>${kind==='image'||kind==='video'?'<label><input id="asDocument" type="checkbox"> Enviar como documento (original)</label>':''}<progress id="uploadProgress" max="1" value="0" hidden></progress><button id="submitMedia" class="primary">Enviar ${files.length} arquivo(s)</button><button id="cancelMedia" class="soft">Cancelar</button></div>`);
+    mediaCleanup=()=>{controller.abort(); urls.forEach(u=>URL.revokeObjectURL(u));};
+    modal.querySelectorAll('[data-rotate]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.rotate);rotations[i]=(rotations[i]+90)%360;b.previousElementSibling.style.transform=`rotate(${rotations[i]}deg)`;});
+    $('#cancelMedia').onclick=closeModal;
+    $('#submitMedia').onclick=()=>go(async()=>{const btn=$('#submitMedia'), progress=$('#uploadProgress'), caption=$('#caption').value, doc=$('#asDocument')?.checked;btn.disabled=true;progress.hidden=false;
+        try{for(let i=0;i<files.length;i++){if(controller.signal.aborted||current!==cid||me?.id!==owner)throw Error('Envio cancelado');const f=!doc&&kind==='image'?await compressImage(files[i],rotations[i]):files[i]; const u=await upload(f,{signal:controller.signal,progress:v=>progress.value=(i+v)/files.length}); if(controller.signal.aborted||current!==cid||me?.id!==owner)throw Error('Envio cancelado');await send(doc?'file':kind,i===0?caption:'',u.id);} closeModal();}
+        finally{if(btn.isConnected)btn.disabled=false;}
+    });
+}
+let startingRecord=false, micGesture=null;
+async function toggleRecord() {
+    if(call)throw Error('Encerre a chamada antes de gravar áudio');
+    if(record){if(record.rec.state==='recording')record.rec.stop();return;}
+    if(startingRecord)return;
+    if(!navigator.mediaDevices||!window.MediaRecorder)throw Error('Gravação indisponível neste dispositivo');
+    startingRecord=true; const cid=current, owner=me.id; let stream;
+    try {stream=await navigator.mediaDevices.getUserMedia({audio:true});} finally {startingRecord=false;}
+    if(current!==cid||me?.id!==owner||call){stream.getTracks().forEach(t=>t.stop());return;}
+    let rec;try{rec=new MediaRecorder(stream);}catch(e){stream.getTracks().forEach(t=>t.stop());throw e;}
+    const chunks=[], state={rec,stream,cid,cancelled:false,start:Date.now()};record=state;
+    const clock=()=>{const b=$('#recordTime');if(b)b.textContent=duration((Date.now()-state.start)/1000);};
+    const limit=setTimeout(()=>{if(rec.state==='recording')rec.stop();},300000), tick=setInterval(clock,250);
+    rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+    rec.onstop=()=>{clearTimeout(limit);clearInterval(tick);stream.getTracks().forEach(t=>t.stop());record=null;$('#recordBar')?.remove();const b=$('[data-action="record"]');if(b)b.innerHTML=iconFor('🎙','record');updateComposer();
+        if(state.cancelled||current!==cid||me?.id!==owner||!chunks.length)return;
+        const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'}), f=new File([blob],'audio.'+(blob.type.includes('mp4')?'m4a':'webm'),{type:blob.type.split(';')[0]});
+        const url=URL.createObjectURL(f);showModal(`${modalTitle('Ouvir gravação')}<div class="stack"><audio controls src="${url}"></audio><button id="sendVoice" class="primary">Enviar áudio</button>${cancel()}</div>`);mediaCleanup=()=>URL.revokeObjectURL(url);
+        $('#sendVoice').onclick=()=>go(async()=>{const b=$('#sendVoice');b.disabled=true;try{const u=await upload(f);if(current===cid&&me?.id===owner&&b.isConnected){closeModal();await send('audio','',u.id);}}finally{if(b.isConnected)b.disabled=false;}});
+    };
+    rec.onerror=()=>{state.cancelled=true;if(rec.state!=='inactive')rec.stop();toast('Falha na gravação');};
+    rec.start();const b=$('[data-action="record"]');if(b)b.innerHTML=iconFor('■','record');
+    $('.compose').insertAdjacentHTML('beforebegin','<div class="recordbar" id="recordBar"><b>● <span id="recordTime">0:00</span></b><span id="recordHint">Deslize para cancelar</span><button data-action="recordcancel">Cancelar</button><button data-action="record">Parar</button></div>');
+    updateComposer();clock();if(micGesture?.ended&&!micGesture.locked){state.cancelled=micGesture.cancelled;rec.stop();}
+}
 function newChat(group = false) { showModal(`${modalTitle(group ? 'Novo grupo' : 'Nova conversa')}<div class="stack">${group ? '<input id="gtitle" placeholder="Nome do grupo" maxlength="80"><div id="chosen"></div>' : ''}<input id="finduser" placeholder="Pesquisar nome ou @usuário"><div id="results"></div>${group ? button('Criar grupo', 'creategroup', 'primary') : button('Novo grupo', 'newgroup', 'soft')}${cancel()}</div>`); let timer, chosen = new Map(); const chosenEl = $('#chosen'); function renderChosen() { if (chosenEl)
     chosenEl.textContent = [...chosen.values()].map(u => u.name).join(', '); } $('#finduser').oninput = e => { clearTimeout(timer); const q = e.target.value.trim().replace(/^@/, ''); timer = setTimeout(() => go(async () => { const list = await api('/users?q=' + encodeURIComponent(q)); const el = $('#results'); if (!el)
     return; el.innerHTML = list.map(u => `<button class="row" data-user="${u.id}">${avatar(u, true)}<div class="rowbody"><b>${esc(u.name)}</b><br><small>@${esc(u.username)}</small></div>${chosen.has(u.id) ? '✓' : ''}</button>`).join('') || '<p class="muted">Nenhum resultado</p>'; el.querySelectorAll('[data-user]').forEach(b => b.onclick = () => go(async () => { const u = list.find(x => x.id === b.dataset.user); if (group) {
@@ -256,7 +285,7 @@ else {
 } })); }), 300); }; if (group)
     $('[data-action="creategroup"]').onclick = () => go(async () => { const r = await api('/chats', 'POST', { kind: 'group', title: $('#gtitle').value, users: [...chosen.keys()] }); closeModal(); await refreshChats(); await openChat(r.id); }); }
 function messageMenu(id) { const m = messages.find(x => x.id === id); if (!m)
-    return; showModal(`${modalTitle('Mensagem')}<div class="menu">${button('Responder', 'reply:' + id, 'soft')}${button('Reagir', 'react:' + id, 'soft')}${button(m.starred ? 'Remover dos favoritos' : 'Favoritar', 'star:' + id, 'soft')}${!m.deleted ? button('Encaminhar', 'forward:' + id, 'soft') : ''}${m.sender === me.id && !m.deleted ? (m.kind === 'text' ? button('Editar', 'edit:' + id, 'soft') : '') + button('Apagar para todos', 'delete:' + id, 'soft danger') : ''}${cancel()}</div>`); }
+    return; showModal(`${modalTitle('Mensagem')}<div class="quick-reactions">${['❤️','👍','😂','😮','😢','🙏'].map((e,i)=>button(e,'setreact:'+id+':'+i,'soft')).join('')}</div><div class="menu">${button('Responder', 'reply:' + id, 'soft')}${button('Reagir', 'react:' + id, 'soft')}${button(m.starred ? 'Remover dos favoritos' : 'Favoritar', 'star:' + id, 'soft')}${!m.deleted ? button('Encaminhar', 'forward:' + id, 'soft') : ''}${m.sender === me.id && !m.deleted ? (m.kind === 'text' ? button('Editar', 'edit:' + id, 'soft') : '') + button('Apagar para todos', 'delete:' + id, 'soft danger') : ''}${cancel()}</div>`); modal.classList.add('context-sheet'); }
 function profile() { showModal(`${modalTitle('Editar perfil')}<form id="profileform" class="stack"><input name="name" value="${esc(me.name)}" required maxlength="60" placeholder="Nome"><textarea name="bio" maxlength="160" placeholder="Recado">${esc(me.bio)}</textarea><button type="button" class="soft" id="avatarbtn">Alterar foto</button><button class="primary">Salvar</button>${cancel()}</form>`); let av; $('#avatarbtn').onclick = () => go(async () => { const f = await pick('image/*'); if (f) {
     av = (await upload(f)).id;
     toast('Foto selecionada');
@@ -264,17 +293,87 @@ function profile() { showModal(`${modalTitle('Editar perfil')}<form id="profilef
     b.avatar = av; me = (await api('/me', 'PATCH', b)).user; closeModal(); renderSidebar(); }); }; }
 async function chatInfo() { const c = currentChat(); if (!c)
     return; const p = peer(c), isBlocked = c.kind === 'direct' && (await api('/blocks')).some(u => u.id === p.id); if (!me || currentChat()?.id !== c.id)
-    return; showModal(`${modalTitle(c.title)}<div class="stack">${cavatar(c)}${c.kind === 'direct' ? `<p>@${esc(p.username)}</p><p>${esc(p.bio)}</p>${button(isBlocked ? 'Desbloquear contato' : 'Bloquear contato', (isBlocked ? 'unblock:' : 'block:') + p.id, isBlocked ? 'soft' : 'soft danger')}` : c.users.map(u => `<div class="row">${avatar(u, true)}<div class="rowbody">${esc(u.name)} <small>@${esc(u.username)}</small></div>${c.owner === me.id && u.id !== me.id ? button('Remover', 'remove:' + u.id, 'soft danger') : ''}</div>`).join('') + (c.owner === me.id ? button('Adicionar participante', 'addmember', 'soft') + button('Renomear grupo', 'renamegroup', 'soft') : '')}${cancel()}</div>`); }
+    return; showModal(`${modalTitle(c.title)}<div class="stack">${cavatar(c)}${c.kind === 'direct' ? `<p>@${esc(p.username)}</p><p>${esc(p.bio)}</p>${button(isBlocked ? 'Desbloquear contato' : 'Bloquear contato', (isBlocked ? 'unblock:' : 'block:') + p.id, isBlocked ? 'soft' : 'soft danger')}` : c.users.map(u => `<div class="row">${avatar(u, true)}<div class="rowbody">${esc(u.name)} <small>@${esc(u.username)}</small></div>${c.owner === me.id && u.id !== me.id ? button('Remover', 'remove:' + u.id, 'soft danger') : ''}</div>`).join('') + (c.owner === me.id ? button('Adicionar participante', 'addmember', 'soft') + button('Renomear grupo', 'renamegroup', 'soft') : '')}${button('Mídia, links e documentos','gallery','soft')}${cancel()}</div>`); }
 async function newStatus() { showModal(`${modalTitle('Meu status')}<form class="stack" id="statusform"><textarea name="body" placeholder="O que está acontecendo?" maxlength="700"></textarea><button type="button" class="soft" id="statusfile">Anexar foto ou vídeo</button><button class="primary">Publicar</button>${cancel()}</form>`); let upload_id; $('#statusfile').onclick = () => go(async () => { const f = await pick('image/*,video/*'); if (f) {
     upload_id = (await upload(f)).id;
     toast('Mídia selecionada');
 } }); $('#statusform').onsubmit = e => { e.preventDefault(); go(async () => { await api('/status', 'POST', { body: new FormData(e.target).get('body'), upload_id }); closeModal(); renderSidebar(); }); }; }
 const stickers = ['😀', '😂', '😍', '😎', '😭', '😡', '🤔', '🤯', '🥳', '😴', '❤️', '🔥', '👍', '👋', '🎉', '💜'];
+function bindVoice(root) {
+    root.querySelectorAll('.voice').forEach(v=>{
+        const a=v.querySelector('audio'), seek=v.querySelector('input'), label=v.querySelector('.voice-time'), play=v.querySelector('[data-action^="play:"]');
+        const update=()=>{seek.value=Number.isFinite(a.duration)&&a.duration>0 ? Math.round(a.currentTime/a.duration*1000):0;label.textContent=duration(a.paused&&a.currentTime===0?a.duration:a.currentTime)+' / '+duration(a.duration);play.textContent=a.paused?'▶':'Ⅱ';};
+        ['loadedmetadata','timeupdate','play','pause','ended'].forEach(e=>a.addEventListener(e,update));
+        seek.oninput=()=>{if(Number.isFinite(a.duration))a.currentTime=Number(seek.value)/1000*a.duration;};
+    });
+}
+function emojiMenu() {
+    let group='Recentes'; const key='emoji:'+me.id, recent=localGet(key,[]);
+    if(!recent.length)group='Rostos';
+    showModal(`${modalTitle('Emojis')}<input id="emojiSearch" placeholder="Buscar emoji" aria-label="Buscar emoji"><div id="emojiCategories" class="filters"></div><div id="emojiResults" class="emoji-grid"></div><div class="actions">${button('Figurinhas','stickerpacks','soft')}${cancel()}</div>`);
+    const render=()=>{ $('#emojiCategories').innerHTML=['Recentes',...Object.keys(emojiGroups)].map(g=>`<button class="chip ${g===group?'active':''}" data-group="${g}">${g}</button>`).join(''); $('#emojiResults').innerHTML=emojiResults(group,$('#emojiSearch').value,recent).map(([e,n])=>`<button type="button" data-emoji="${esc(e)}" aria-label="${esc(n)}">${esc(e)}</button>`).join('')||'<p>Nenhum emoji encontrado.</p>'; };
+    $('#emojiCategories').onclick=e=>{const b=e.target.closest('[data-group]');if(b){group=b.dataset.group;render();}};
+    $('#emojiSearch').oninput=render; $('#emojiResults').onclick=e=>{const b=e.target.closest('[data-emoji]'), d=$('#draft');if(!b||!d)return;const emoji=b.dataset.emoji;d.setRangeText(emoji,d.selectionStart,d.selectionEnd,'end');d.dispatchEvent(new Event('input'));localSet(key,[emoji,...recent.filter(x=>x!==emoji)].slice(0,24));closeModal();d.focus();};render();modal.classList.add('context-sheet');
+}
+function gallery() {
+    const media=messages.filter(m=>m.upload_id&&!m.deleted), links=messages.filter(m=>!m.deleted&&/https?:\/\//.test(m.body||''));
+    showModal(`${modalTitle('Mídia, links e documentos')}<p class="muted">Histórico carregado nesta conversa</p><div class="gallery-grid">${media.filter(m=>['image','video','sticker'].includes(m.kind)).map(m=>`<button data-action="viewmedia:${m.id}" aria-label="Abrir mídia">${m.kind==='video'?`<video src="${pathMedia(m.upload_id)}" muted preload="metadata"></video>`:`<img src="${pathMedia(m.upload_id)}" loading="lazy" alt="Foto">`}</button>`).join('')}</div><div class="stack">${media.filter(m=>m.kind==='file').map(m=>`<a href="${pathMedia(m.upload_id)}" download>${esc(m.file_name||'Documento')}</a>`).join('')}${links.map(m=>`<p>${formatMessage(m.body)}</p>`).join('')}${cancel()}</div>`);
+}
+function mediaViewer(id) {
+    const list=messages.filter(m=>m.upload_id&&!m.deleted&&['image','video','sticker'].includes(m.kind)), index=list.findIndex(m=>m.id===id), m=list[index]; if(!m)return;
+    const url=pathMedia(m.upload_id); showModal(`<div class="viewer-head">${button('Fechar','close','soft')}<span>${index+1} / ${list.length}</span><a href="${url}" download="${esc(m.file_name||'midia')}">Salvar</a></div><div class="viewer-media">${m.kind==='video'?`<video controls autoplay playsinline src="${url}"></video>`:`<img src="${url}" alt="Mídia" id="zoomImage">`}</div><div class="viewer-nav">${index>0?button('Anterior','viewmedia:'+list[index-1].id,'soft'):''}${m.kind!=='video'?button('Zoom','zoom','soft'):''}${index+1<list.length?button('Próxima','viewmedia:'+list[index+1].id,'soft'):''}</div><p>${formatMessage(m.body)}</p>`);modal.classList.add('viewer');
+    let startX=0; const v=modal.querySelector('.viewer-media');v.addEventListener('touchstart',e=>{startX=e.changedTouches[0].clientX;},{passive:true});v.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-startX;if(Math.abs(dx)>80){const next=list[index+(dx<0?1:-1)];if(next)mediaViewer(next.id);}},{passive:true});
+}
+function story(index) {
+    const s=statusList[index];if(!s)return closeModal();
+    showModal(`<div class="story-progress ${s.mime?.startsWith('video/')?'video-story':''}"><span></span></div><div class="viewer-head"><b>${esc(s.name)}</b>${button('Fechar','close','soft')}</div><div class="viewer-media">${s.upload_id?(s.mime?.startsWith('video/')?`<video controls autoplay playsinline src="${pathMedia(s.upload_id)}"></video>`:`<img src="${pathMedia(s.upload_id)}" alt="Status">`):`<h2>${esc(s.body)}</h2>`}</div>${s.upload_id?`<p>${esc(s.body)}</p>`:''}<div class="viewer-nav">${index?button('Anterior','story:'+(index-1),'soft'):''}${index+1<statusList.length?button('Próximo','story:'+(index+1),'soft'):button('Concluir','close','soft')}</div>`);modal.classList.add('viewer'); if(s.mime?.startsWith('video/'))modal.querySelector('video')?.addEventListener('ended',()=>story(index+1),{once:true});else storyTimer=setTimeout(()=>story(index+1),7000);
+}
+let installPrompt;
+async function experienceAction(a) {
+    if(a.startsWith('rowpref:')){const [,id,k]=a.split(':'),c=chats.find(x=>x.id===id);if(c&&['archived','pinned'].includes(k)){await api('/chats/'+id+'/prefs','PATCH',{[k]:!c[k]});closeModal();await refreshChats();}return true;}
+    if(a==='recordcancel'){if(record){record.cancelled=true;record.rec.stop();}return true;}
+    if(a==='appearance'){showModal(`${modalTitle('Aparência')}<div class="stack"><label>Tema<select id="themeChoice"><option value="auto">Automático</option><option value="dark">Escuro</option><option value="light">Claro</option></select></label><label>Papel de parede<select id="wallChoice"><option value="pattern">Padrão DeltaChat</option><option value="plain">Cor lisa</option></select></label>${cancel()}</div>`);$('#themeChoice').value=localGet('theme','dark');$('#wallChoice').value=localGet('wallpaper','pattern');$('#themeChoice').onchange=e=>{localSet('theme',e.target.value);applyTheme();};$('#wallChoice').onchange=e=>{localSet('wallpaper',e.target.value);applyTheme();};return true;}
+    if(a==='install'){if(installPrompt){await installPrompt.prompt();installPrompt=null;}else toast('Use o menu do navegador para instalar, se disponível.');return true;}
+    if(a==='searchchat'){closeModal();$('#chatSearch').hidden=false;$('#messageSearch').focus();return true;}
+    if(a==='searchclose'){chatQuery='';$('#messageSearch').value='';$('#chatSearch').hidden=true;renderMessages();return true;}
+    if(a==='latest'){const m=$('#messages');if(m)m.scrollTop=m.scrollHeight;return true;}
+    if(a==='gallery'){gallery();return true;}
+    if(a==='zoom'){$('#zoomImage')?.classList.toggle('zoomed');return true;}
+    if(a.startsWith('viewmedia:')){mediaViewer(a.slice(10));return true;}
+    if(a.startsWith('story:')){story(Number(a.slice(6)));return true;}
+    if(a.startsWith('quote:')){const id=a.slice(6);let el=document.querySelector(`[data-message="${id}"]`);if(!el&&moreHistory){await fetchMessages(false,true);el=document.querySelector(`[data-message="${id}"]`);}if(el){el.scrollIntoView({block:'center'});el.classList.add('highlight-message');setTimeout(()=>el.classList.remove('highlight-message'),1500);}else toast('Mensagem fora do histórico carregado.');return true;}
+    if(a.startsWith('retry:')){const item=pending.get(a.slice(6));if(item)await transmit(item);return true;}
+    if(a.startsWith('play:')||a.startsWith('speed:')){const id=a.split(':')[1],v=document.querySelector(`[data-message="${id}"] .voice`), audio=v?.querySelector('audio');if(audio){if(a.startsWith('play:')){if(audio.paused){document.querySelectorAll('.voice audio').forEach(x=>{if(x!==audio)x.pause();});await audio.play();}else audio.pause();}else{audio.playbackRate=audio.playbackRate===1?1.5:audio.playbackRate===1.5?2:1;v.querySelector('.speed').textContent=audio.playbackRate+'×';}}return true;}
+    return false;
+}
+function initExperience() {
+    window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;});
+    if(!window.DeltaNative&&'serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+    modal.addEventListener('close',()=>{clearTimeout(storyTimer);if(mediaCleanup){mediaCleanup();mediaCleanup=null;}modal.classList.remove('context-sheet','viewer');});
+    document.addEventListener('click',e=>{const a=e.target.closest('a[target="_blank"]');if(a&&window.DeltaNative){if(new URL(a.href).origin===location.origin){e.preventDefault();toast(a.href);}else a.removeAttribute('target');}},true);
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.open){e.preventDefault();closeModal();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&me){e.preventDefault();if(current)go(()=>action('searchchat'));else $('#search')?.focus();}});
+    let gesture=null, rowGesture=null, timer, suppressUntil=0, micTimer, micSuppress=0;
+    document.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||!e.target.closest('.compose [data-action="record"]')||record||startingRecord)return; const g={x:e.clientX,y:e.clientY,ended:false,locked:false,cancelled:false,started:false};micGesture=g;micTimer=setTimeout(()=>{g.started=true;micSuppress=Date.now()+1000;go(toggleRecord);},220);});
+    document.addEventListener('pointermove',e=>{const g=micGesture;if(!g?.started||g.ended)return;if(e.clientX-g.x< -65){g.cancelled=true;g.ended=true;if(record){record.cancelled=true;record.rec.stop();}}else if(e.clientY-g.y< -65){g.locked=true;const h=$('#recordHint');if(h)h.textContent='Gravação travada';}});
+    document.addEventListener('pointerup',()=>{clearTimeout(micTimer);const g=micGesture;if(!g)return;g.ended=true;if(g.started){micSuppress=Date.now()+800;if(record&&!g.locked){record.cancelled=g.cancelled;if(record.rec.state==='recording')record.rec.stop();}}else micGesture=null;});
+    document.addEventListener('pointercancel',()=>{clearTimeout(micTimer);if(micGesture?.started){micGesture.ended=true;micGesture.cancelled=true;if(record&&!micGesture.locked){record.cancelled=true;if(record.rec.state==='recording')record.rec.stop();}}else micGesture=null;});
+    document.addEventListener('click',e=>{if(Date.now()<micSuppress&&e.target.closest('.compose [data-action="record"]')){e.preventDefault();e.stopImmediatePropagation();}else if(e.target.closest('.compose [data-action="record"]')&&!startingRecord)micGesture=null;},true);
+    document.addEventListener('pointerdown',e=>{const row=e.target.closest('#items [data-action^="open:"]');rowGesture=row?{id:row.dataset.action.slice(5),x:e.clientX,y:e.clientY}:null;const b=e.target.closest('.bubble[data-message]');if(!b||e.target.closest('button,a,input,audio,video')||!messages.some(m=>m.id===b.dataset.message))return;gesture={id:b.dataset.message,x:e.clientX,y:e.clientY};if(e.pointerType!=='mouse')timer=setTimeout(()=>{if(!gesture)return;suppressUntil=Date.now()+700;navigator.vibrate?.(15);messageMenu(gesture.id);gesture=null;},520);});
+    document.addEventListener('pointermove',e=>{if(gesture&&Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)>12)clearTimeout(timer);});
+    document.addEventListener('pointerup',e=>{if(rowGesture&&Math.abs(e.clientX-rowGesture.x)>75&&Math.abs(e.clientY-rowGesture.y)<45){const c=chats.find(x=>x.id===rowGesture.id);if(c){suppressUntil=Date.now()+500;showModal(`${modalTitle(c.title)}<div class="menu">${button(c.archived?'Desarquivar':'Arquivar','rowpref:'+c.id+':archived','soft')}${button(c.pinned?'Desafixar':'Fixar','rowpref:'+c.id+':pinned','soft')}${cancel()}</div>`);modal.classList.add('context-sheet');}}rowGesture=null;clearTimeout(timer);if(gesture&&e.clientX-gesture.x>65&&Math.abs(e.clientY-gesture.y)<55){suppressUntil=Date.now()+500;go(()=>action('reply:'+gesture.id));}gesture=null;});
+    document.addEventListener('pointercancel',()=>{clearTimeout(timer);gesture=null;});
+    document.addEventListener('click',e=>{if(Date.now()<suppressUntil&&e.target.closest('.bubble,#items [data-action^="open:"]')){e.stopImmediatePropagation();e.preventDefault();}},true);
+    document.addEventListener('contextmenu',e=>{const b=e.target.closest('.bubble[data-message]');if(b&&messages.some(m=>m.id===b.dataset.message)){e.preventDefault();messageMenu(b.dataset.message);}});
+    document.addEventListener('paste',e=>{if(!current||modal.open||!me)return;const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));if(f){e.preventDefault();previewFiles([f],'image',current);}});
+    document.addEventListener('dragover',e=>{if(current&&e.target.closest('#chat')&&e.dataTransfer?.types.includes('Files'))e.preventDefault();});
+    document.addEventListener('drop',e=>{if(!current||!e.target.closest('#chat')||modal.open)return;const files=[...(e.dataTransfer?.files||[])];if(files.length){e.preventDefault();const kind=files.every(f=>f.type.startsWith('image/'))?'image':files.every(f=>f.type.startsWith('video/'))?'video':'file';previewFiles(files.slice(0,10),kind,current);}});
+}
+
 function stickerMenu() { showModal(`${modalTitle('Figurinhas')}<div class="stickergrid">${stickers.map((s, i) => button(s, 'sticker:' + i, 'soft')).join('')}</div><div class="actions">${button('Enviar imagem como figurinha', 'attach:sticker', 'soft')}${cancel()}</div>`); }
-async function back() { if (record) {
+async function back() { if (record||startingRecord) {
     toast('Finalize a gravação antes de sair');
     return;
-} current = null; messages = []; reply = null; loadSeq++; shell(); }
+} current = null; messages = []; reply = null; chatQuery=''; loadSeq++; shell(); }
 async function action(a) { if (a.startsWith('auth-')) {
     authTouched = true;
     return auth(a.slice(5));
@@ -289,6 +388,7 @@ async function action(a) { if (a.startsWith('auth-')) {
 } if (a === 'close')
     return closeModal(); if (!me)
     return; if (a.startsWith('tab-')) {
+    if(record||startingRecord)throw Error('Finalize a gravação antes de sair');
     tab = a.slice(4);
     if (!current || matchMedia('(max-width:700px)').matches) {
         current = null;
@@ -310,7 +410,7 @@ async function action(a) { if (a.startsWith('auth-')) {
     return; if (a === 'topmenu') {
     showModal(`${modalTitle('DeltaChat')}<div class="menu">${button('Nova conversa', 'new', 'soft')}${button('Novo grupo', 'newgroup', 'soft')}${button('Meu perfil', 'tab-settings', 'soft')}${button('Favoritas', 'stars', 'soft')}${cancel()}</div>`);
     return;
-} if (a === 'send')
+} if(await experienceAction(a)) return; if (a === 'send')
     return sendText(); if (a === 'record')
     return toggleRecord(); if (a === 'older')
     return fetchMessages(false, true); if (a === 'replycancel') {
@@ -321,14 +421,14 @@ async function action(a) { if (a.startsWith('auth-')) {
     return;
 } if (a.startsWith('attach:'))
     return attach(a.split(':')[1]); if (a === 'stickers')
-    return stickerMenu(); if (a.startsWith('sticker:')) {
+    return emojiMenu(); if(a==='stickerpacks')return stickerMenu(); if (a.startsWith('sticker:')) {
     closeModal();
     return send('sticker', stickers[Number(a.split(':')[1])]);
 } if (a.startsWith('message:'))
     return messageMenu(a.slice(8)); if (a === 'chatinfo')
     return chatInfo(); if (a === 'chatmenu') {
     const c = currentChat();
-    showModal(`${modalTitle('Conversa')}<div class="menu">${button('Informações', 'chatinfo', 'soft')}${button(c.pinned ? 'Desafixar' : 'Fixar', 'pref:pinned', 'soft')}${button(c.archived ? 'Desarquivar' : 'Arquivar', 'pref:archived', 'soft')}${button(c.muted ? 'Reativar aviso' : 'Silenciar', 'pref:muted', 'soft')}${cancel()}</div>`);
+    showModal(`${modalTitle('Conversa')}<div class="menu">${button('Informações', 'chatinfo', 'soft')}${button('Buscar mensagens','searchchat','soft')}${button('Mídia, links e documentos','gallery','soft')}${button(c.pinned ? 'Desafixar' : 'Fixar', 'pref:pinned', 'soft')}${button(c.archived ? 'Desarquivar' : 'Arquivar', 'pref:archived', 'soft')}${button(c.muted ? 'Reativar aviso' : 'Silenciar', 'pref:muted', 'soft')}${cancel()}</div>`);
     return;
 } if (a.startsWith('pref:')) {
     const c = currentChat(), k = a.slice(5);
@@ -362,12 +462,13 @@ async function action(a) { if (a.startsWith('auth-')) {
     toast(enabled ? 'Contato bloqueado' : 'Contato desbloqueado');
     return;
 } if (a === 'logout') {
+    if(record||startingRecord)throw Error('Finalize a gravação antes de sair');
     if (call)
         await finishCall(true);
     events?.close();
     await api('/logout', 'POST', {});
     window.DeltaNative?.signedOut();
-    me = null;
+    pending.clear(); scrolls.clear(); me = null;
     authTouched = true;
     closeModal();
     auth();
@@ -471,6 +572,8 @@ window.deltaBack = () => { if (call) {
     return true;
 } return false; };
 initCalls({ api, toast, go, getChats: () => chats, getRecord: () => record, getTab: () => tab, renderSidebar });
+applyTheme(); matchMedia('(prefers-color-scheme: light)').addEventListener?.('change',()=>applyTheme());
+initExperience();
 auth();
 checkServer();
 setInterval(checkServer, 5000);

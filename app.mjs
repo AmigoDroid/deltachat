@@ -5,7 +5,15 @@ import { root, origin } from './config/env.mjs';
 import { json } from './utils/http.mjs';
 import { security } from './middlewares/security.mjs';
 import { route } from './routes/index.mjs';
-const staticFiles = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'], '/logo.svg': ['logo.svg', 'image/svg+xml'],
+const staticFiles = {
+    '/css/experience.css': ['css/experience.css', 'text/css; charset=utf-8'],
+    '/js/experience.js': ['js/experience.js', 'text/javascript; charset=utf-8'],
+    '/wallpaper.svg': ['wallpaper.svg', 'image/svg+xml'],
+    '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
+    '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
+    '/icon-192.png': ['icon-192.png', 'image/png'],
+    '/icon-512.png': ['icon-512.png', 'image/png'],
+ '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'], '/logo.svg': ['logo.svg', 'image/svg+xml'],
     '/css/tokens.css': ['css/tokens.css', 'text/css; charset=utf-8'],
     '/js/calls.js': ['js/calls.js', 'text/javascript; charset=utf-8'],
     '/js/components.js': ['js/components.js', 'text/javascript; charset=utf-8'],
@@ -18,7 +26,7 @@ export function createApp() {
         try {
             const url = new URL(req.url, origin), path = url.pathname, method = req.method, ip = (['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) && req.headers['x-real-ip']) || req.socket.remoteAddress;
             security(req, res, method);
-            if (method === 'GET' && staticFiles[path]) {
+            if (method === 'GET' && Object.hasOwn(staticFiles, path)) {
                 const [file, mime] = staticFiles[path];
                 res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' });
                 return res.end(await readFile(join(root, 'public', file)));

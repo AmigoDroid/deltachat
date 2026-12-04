@@ -12,7 +12,7 @@ test('contas, chats, SSE, grupos, mídias, status, chamadas e autorização',asy
  const proc=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,HOST:'127.0.0.1',PORT:String(port),PUBLIC_ORIGIN:origin,DATA_DIR:dir,DEV_EMAIL:'1',STUN_URLS:'stun:turn.example.com:3478',TURN_URLS:'turn:turn.example.com:3478?transport=udp',TURN_SECRET:'test-secret'},stdio:['ignore','pipe','pipe']});let logs='';proc.stdout.on('data',b=>logs+=b);proc.stderr.on('data',b=>logs+=b);const streams=[];t.after(async()=>{for(const s of streams)s.abort();proc.kill();await new Promise(r=>proc.once('close',r));await rm(dir,{recursive:true,force:true})});
  const until=async(fn)=>{for(let i=0;i<100;i++){const v=fn();if(v)return v;await sleep(50)}throw Error('Timeout '+logs)};await until(()=>logs.includes('DeltaChat 127.0.0.1:'));
  // Public modules must remain available without a session, under the existing CSP.
- for (const asset of ['/','/app.js','/css/tokens.css','/style.css','/js/utils.js','/js/components.js','/js/media.js','/js/http.js','/js/calls.js','/js/icons.js']) {
+ for (const asset of ['/','/app.js','/css/tokens.css','/style.css','/js/utils.js','/js/components.js','/js/media.js','/js/http.js','/js/calls.js','/js/icons.js','/js/experience.js','/css/experience.css','/wallpaper.svg','/manifest.webmanifest','/sw.js','/icon-192.png','/icon-512.png']) {
     const response = await fetch(origin+asset);
     assert.equal(response.status,200,asset);
     assert.match(response.headers.get('content-security-policy'), /script-src 'self'/);

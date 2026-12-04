@@ -18,3 +18,5 @@
     --radius-control: 13px;
     --motion-fast: 150ms;
 }
+:root { --input:#111b2c; --day:#253148; --bubble-meta:#c4c0da; --chat-bg:#111b2b; --selected:#2b344c; }
+:root[data-theme="light"] { color-scheme:light; --bg:#f4f5ff; --panel:#fff; --panel2:#e5e9f5; --accent:#5743b5; --text:#172135; --muted:#4e5b75; --line:#cdd4e6; --mine:#ded6fa; --danger:#a51d45; --success:#126b4b; --warning:#865500; --input:#fff; --day:#e3e7f3; --bubble-meta:#514762; --chat-bg:#eff1fa; --selected:#e5e1fa; }
