@@ -1,3 +1,4 @@
+import { notifyMessage } from '../realtime/notifications.mjs';
 import { uploadMime, uploadOwn } from '../models/media.model.mjs';
 import { receipts, updateReceipt, addMember, removeMember, member } from '../models/membership.model.mjs';
 import { listMessages, findClientMessage, insertMessage, lastSequence, messageRow, getMessage } from '../models/message.model.mjs';
@@ -65,6 +66,7 @@ export async function chatController({ req, res, url, path, method, ip, u, id })
             insertMessage(mid, cid, id, kind, text, upload, reply, now(), client);
             const row = getMessage(mid, id);
             broadcastChat(cid, 'message', { message_id: mid });
+            for (const recipient of chatUsers(cid)) if (recipient !== id) notifyMessage(recipient, mid);
             return json(res, 201, messageRow(row, id));
         }
         if (action === 'read' && method === 'POST') {

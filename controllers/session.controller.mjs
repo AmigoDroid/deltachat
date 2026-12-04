@@ -1,3 +1,5 @@
+import { replayNotifications } from '../realtime/notifications.mjs';
+import { replayOffers } from '../realtime/call-signals.mjs';
 import { deleteSession } from '../models/session.model.mjs';
 import { updateLastSeen } from '../models/user.model.mjs';
 import { json } from '../utils/http.mjs';
@@ -14,12 +16,29 @@ export async function sessionController({ req, res, url, path, method, ip, u, id
             fail(429, 'Muitas conexões');
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
         res.dcSession = hash(cookie(req));
+        res.dcNative = url.searchParams.get('native') === '1';
         set.add(res);
         clients.set(id, set);
         res.write('retry: 2000\n\ndata: {"type":"ready"}\n\n');
+        if (res.dcNative) {
+            const after = Number(url.searchParams.get('after') || 0);
+            replayNotifications(res, id, Number.isSafeInteger(after) && after >= 0 ? after : 0);
+        }
+        replayOffers(res, id);
         presence(id);
         res.on('close', () => {
             set.delete(res);
+            if (!res.dcNative && ![...set].some(stream => !stream.dcNative)) {
+                // A native alert listener cannot keep an accepted media call alive.
+                const t = setTimeout(() => {
+                    if (![...(clients.get(id) || [])].some(stream => !stream.dcNative)) {
+                        const c = activeCall(id);
+                        if (c?.state === 'accepted') closeCall(c, 'ended');
+                        else if (c?.state === 'ringing' && c.caller === id) closeCall(c, 'cancelled');
+                    }
+                }, 15000);
+                t.unref();
+            }
             if (!set.size) {
                 clients.delete(id);
                 updateLastSeen(now(), id);
