@@ -37,6 +37,7 @@ export async function userController({ req, res, url, path, method, ip, u, id })
             addBlock(id, b.target);
         else
             removeBlock(id, b.target);
+        push(id,'refresh'); push(b.target,'refresh');
         return json(res, 200, { ok: true });
     }
     if (method === 'GET' && path === '/api/blocks')

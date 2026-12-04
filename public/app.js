@@ -9,7 +9,7 @@ const pending = new Map(), scrolls = new Map(), typingChats = new Map();
 let unreadBoundary = 0, moreHistory = true, loadingOlder = false, chatQuery = '', statusList = [], storyTimer, mediaCleanup = null;
 const $ = s => document.querySelector(s), app = $('#app'), modal = $('#modal');
 let me, chats = [], current = null, messages = [], receipts = [], tab = 'chats', filter = 'all', search = '', events, reply = null, toastTimer, typingTimer, lastTyping = 0, loadSeq = 0, refreshTimer, refreshMessagesPending = false, readTimer, record = null, delivered = new Map(), online = false;
-const peer = c => c?.users?.find(u => u.id !== me?.id), cavatar = c => avatar(c.kind === 'direct' ? peer(c) : { title: c.title }), currentChat = () => chats.find(c => c.id === current);
+const peer = c => c?.users?.find(u => u.id !== me?.id), cavatar = c => avatar(c.kind === 'direct' ? peer(c) : { title: c.title, avatar:c.avatar }), currentChat = () => chats.find(c => c.id === current);
 function api(url, method = 'GET', data) { return request(url, method, data, () => { if (me) {
     events?.close();
     pending.clear(); scrolls.clear(); me = null;
@@ -90,7 +90,7 @@ function chatRow(c) { return `<button class="row ${c.id === current ? 'selected'
 function renderSidebar() { const controls = $('#sidebarControls'), items = $('#items'), fab = $('#fab'); if (!items)
     return; document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.action === 'tab-' + tab)); fab.innerHTML = ''; if (tab === 'chats') {
     if (!$('#search')) {
-        controls.innerHTML = `<input id="search" class="search" placeholder="Pesquisar conversas" value="${esc(search)}"><div class="filters">${[['all', 'Todas'], ['unread', 'Não lidas'], ['groups', 'Grupos'], ['archived', 'Arquivadas']].map(([k, v]) => button(v, 'filter-' + k, 'chip ' + (filter === k ? 'active' : ''))).join('')}</div>`;
+        controls.innerHTML = `<input id="search" class="search" placeholder="Pesquisar conversas" value="${esc(search)}"><div class="filters">${[['all', 'Todas'], ['unread', 'Não lidas'], ['groups', 'Grupos'], ['archived', 'Arquivadas']].map(([k, v]) => button(v, 'filter-' + k, 'chip ' + (filter === k ? 'active' : ''))).join('')}</div>${button('Buscar mensagens','global-search','soft')}`;
         $('#search').oninput = e => { search = e.target.value; renderChatList(); };
     }
     document.querySelectorAll('.filters button').forEach(b => b.classList.toggle('active', b.dataset.action === 'filter-' + filter));
@@ -98,7 +98,7 @@ function renderSidebar() { const controls = $('#sidebarControls'), items = $('#i
     fab.innerHTML = button('✎', 'new', 'primary fab', 'Nova conversa');
     return;
 } controls.innerHTML = ''; if (tab === 'settings') {
-    items.innerHTML = `<div class="profilehead">${avatar(me)}<h2>${esc(me.name)}</h2><p class="muted">@${esc(me.username)}</p><p>${esc(me.bio || 'Disponível no DeltaChat')}</p></div><div class="section">${button('Editar perfil', 'profile', 'soft')}${button('Aparência', 'appearance', 'soft')}${!window.DeltaNative ? button('Instalar app', 'install', 'soft') : ''}${button('Mensagens favoritas', 'stars', 'soft')}${button('Contatos bloqueados', 'blocks', 'soft')}${button('Sair da conta', 'logout', 'soft danger')}</div>`;
+    items.innerHTML = `<div class="profilehead">${avatar(me)}<h2>${esc(me.name)}</h2><p class="muted">@${esc(me.username)}</p><p>${esc(me.bio || 'Disponível no DeltaChat')}</p></div><div class="section">${button('Editar perfil', 'profile', 'soft')}${button('Aparência', 'appearance', 'soft')}${!window.DeltaNative ? button('Instalar app', 'install', 'soft') : ''}${button('Mensagens favoritas', 'stars', 'soft')}${button('Aparelhos conectados','sessions','soft')}${button('Meus contatos','contacts','soft')}${button('Contatos bloqueados', 'blocks', 'soft')}${button('Sair da conta', 'logout', 'soft danger')}</div>`;
     return;
 } if (tab === 'calls') {
     items.innerHTML = '<div class="section"><h2>Chamadas</h2><small>Histórico de áudio e vídeo</small></div><div id="tabdata"></div>';
@@ -113,18 +113,18 @@ function renderChat() { const el = $('#chat'), c = currentChat(); if (!el)
     return; if (!c) {
     el.innerHTML = `<div class="empty"><div><img src="/logo.svg" alt=""><h2>DeltaChat</h2><p>Selecione uma conversa para começar.</p></div></div>`;
     return;
-} const p = peer(c); el.innerHTML = `<header class="chathead">${button('‹', 'back', 'icon back', 'Voltar')}${cavatar(c)}<div class="rowbody" data-action="chatinfo"><div class="ellipsis"><b>${esc(c.title)}</b></div><small id="presence" class="${p?.online ? 'online' : ''}">${esc(c.kind === 'group' ? `${c.users.length} participantes` : p?.online ? 'online' : p?.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline')}</small></div>${c.kind === 'direct' ? button('☎', 'voicecall', 'icon', 'Chamada de áudio') + button('▣', 'videocall', 'icon', 'Chamada de vídeo') : ''}${button('⋮', 'chatmenu', 'icon', 'Menu da conversa')}</header><div id="chatSearch" class="chat-search" hidden><input id="messageSearch" placeholder="Buscar no histórico carregado" aria-label="Buscar mensagens"><button data-action="searchclose">Fechar</button></div><div id="messages" class="messagearea"></div><button id="jumpLatest" class="jump-latest" data-action="latest" hidden aria-label="Última mensagem">↓</button><div id="replybar" class="replybar" hidden></div><div class="compose">${button('☺', 'stickers', 'icon', 'Figurinhas e emojis')}${button('＋', 'attach', 'icon', 'Anexar arquivo')}<textarea id="draft" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>${button('🎙', 'record', 'primary', 'Gravar áudio')}${button('➤', 'send', 'primary', 'Enviar')}</div>`; $('#draft').value = localGet('draft:'+me.id+':'+current,''); $('#draft').oninput = e => { localSet('draft:'+me.id+':'+current,e.target.value); updateComposer(); const d = e.target; d.style.height = 'auto'; d.style.height = Math.min(d.scrollHeight, 110) + 'px'; if (Date.now() - lastTyping > 2500) {
+} const p = peer(c); el.innerHTML = `<header class="chathead">${button('‹', 'back', 'icon back', 'Voltar')}${cavatar(c)}<div class="rowbody" data-action="chatinfo"><div class="ellipsis"><b>${esc(c.title)}</b></div><small id="presence" class="${p?.online ? 'online' : ''}">${esc(c.kind === 'group' ? `${c.users.length} participantes` : p?.online ? 'online' : p?.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline')}</small></div>${c.kind === 'direct' ? button('☎', 'voicecall', 'icon', 'Chamada de áudio') + button('▣', 'videocall', 'icon', 'Chamada de vídeo') : ''}${button('⋮', 'chatmenu', 'icon', 'Menu da conversa')}</header><div id="pinnedBanner" class="pinned-banner" hidden></div><div id="chatSearch" class="chat-search" hidden><input id="messageSearch" placeholder="Buscar no histórico carregado" aria-label="Buscar mensagens"><button data-action="searchclose">Fechar</button></div><div id="messages" class="messagearea"></div><button id="jumpLatest" class="jump-latest" data-action="latest" hidden aria-label="Última mensagem">↓</button><div id="replybar" class="replybar" hidden></div><div class="compose">${button('☺', 'stickers', 'icon', 'Figurinhas e emojis')}${button('＋', 'attach', 'icon', 'Anexar arquivo')}<textarea id="draft" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>${button('🎙', 'record', 'primary', 'Gravar áudio')}${button('➤', 'send', 'primary', 'Enviar')}</div>`; $('#draft').value = localGet('draft:'+me.id+':'+current,''); $('#draft').oninput = e => { localSet('draft:'+me.id+':'+current,e.target.value); updateComposer(); const d = e.target; d.style.height = 'auto'; d.style.height = Math.min(d.scrollHeight, 110) + 'px'; if (Date.now() - lastTyping > 2500) {
     lastTyping = Date.now();
     go(() => api('/chats/' + current + '/typing', 'POST', {}));
 } }; $('#draft').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     go(sendText);
-} }; $('#messageSearch').oninput = e => { chatQuery=e.target.value; renderMessages(); }; $('#messages').onscroll = () => { const m=$('#messages'); if (!m) return; scrolls.set(current,m.scrollTop); $('#jumpLatest').hidden=m.scrollHeight-m.scrollTop-m.clientHeight<120; if(m.scrollHeight>m.clientHeight+20 && m.scrollTop<35 && moreHistory && messages.length && !loadingOlder && !chatQuery) go(()=>fetchMessages(false,true)); }; updateComposer(); renderMessages(true); renderReply(); }
+} }; $('#messageSearch').oninput = e => { chatQuery=e.target.value; renderMessages(); }; $('#messages').onscroll = () => { const m=$('#messages'); if (!m) return; scrolls.set(current,m.scrollTop); $('#jumpLatest').hidden=m.scrollHeight-m.scrollTop-m.clientHeight<120; if(m.scrollHeight>m.clientHeight+20 && m.scrollTop<35 && moreHistory && messages.length && !loadingOlder && !chatQuery) go(()=>fetchMessages(false,true)); }; updateComposer(); renderMessages(true); renderReply(); renderProductChat(); }
 function updateComposer() { const d=$('#draft'); if(!d)return; const send=$('[data-action="send"]'), mic=$('[data-action="record"]'); if(send) send.hidden=!!record||!d.value.trim(); if(mic) mic.hidden=!!d.value.trim()&&!record; }
 function renderReply() { const el = $('#replybar'); if (!el)
     return; el.hidden = !reply; el.innerHTML = reply ? `<div class="ellipsis">Respondendo: ${esc(summary(reply))}</div>${button('×', 'replycancel', 'icon', 'Cancelar resposta')}` : ''; }
 function renderMessages(bottom = false) { const el = $('#messages'); if (!el)
-    return; const playing=[...el.querySelectorAll('.voice audio')].filter(a=>!a.paused).map(a=>({a,id:a.closest('[data-message]').dataset.message,t:a.currentTime,rate:a.playbackRate})); const oldHeight = el.scrollHeight, oldTop = el.scrollTop, near = oldHeight - oldTop - el.clientHeight < 100; let prev = '', unreadShown=false; const c = currentChat(); const visible = mergePending(messages,[...pending.values()].filter(m=>m.chat_id===current)).filter(m=>!chatQuery||String(m.body||'').toLowerCase().includes(chatQuery.toLowerCase())); el.innerHTML = (moreHistory && messages.length >= 50 ? button('Carregar anteriores', 'older', 'soft') : '') + visible.map(m => { const d = day(m.created), date = d !== prev ? `<div class="day">${d}</div>` : ''; prev = d; const unread = !unreadShown && unreadBoundary && m.seq>unreadBoundary && m.sender!==me.id && !m.pending ? (unreadShown=true,'<div class="unread-divider">Mensagens não lidas</div>') : ''; const mine = m.sender === me.id, others = receipts.filter(r => r.user_id !== me.id), seen = others.length && others.every(r => r.read_seq >= m.seq), got = others.length && others.every(r => r.delivered_seq >= m.seq), quoted = messages.find(x => x.id === m.reply_to); let content = ''; if (m.deleted)
+    return; const playing=[...el.querySelectorAll('.voice audio')].filter(a=>!a.paused).map(a=>({a,id:a.closest('[data-message]').dataset.message,t:a.currentTime,rate:a.playbackRate})); const oldHeight = el.scrollHeight, oldTop = el.scrollTop, near = oldHeight - oldTop - el.clientHeight < 100; let prev = '', unreadShown=false; const c = currentChat(); const visible = mergePending(messages,[...pending.values()].filter(m=>m.chat_id===current)).filter(m=>!chatQuery||String(m.body||'').toLowerCase().includes(chatQuery.toLowerCase())); el.innerHTML = (moreHistory && messages.length >= 50 ? button('Carregar anteriores', 'older', 'soft') : '') + visible.map(m => { const d = day(m.created), date = d !== prev ? `<div class="day">${d}</div>` : ''; prev = d; const unread = !unreadShown && unreadBoundary && m.seq>unreadBoundary && m.sender!==me.id && !m.pending ? (unreadShown=true,'<div class="unread-divider">Mensagens não lidas</div>') : ''; const mine = m.sender === me.id, others = receipts.filter(r => r.user_id !== me.id && m.seq>(r.joined_seq||0)), seen = others.length && others.every(r => r.read_seq >= m.seq), got = others.length && others.every(r => r.delivered_seq >= m.seq), quoted = messages.find(x => x.id === m.reply_to); let content = ''; if (m.deleted)
     content = '<p class="muted">Mensagem apagada</p>';
 else {
     if (m.upload_id) {
@@ -138,7 +138,10 @@ else {
         else
             content = `<a href="${src}" download="${esc(m.file_name || 'arquivo')}">▤ ${esc(m.file_name || 'Documento')}</a>`;
     }
-    if (m.body)
+    if (m.kind === 'poll' && m.poll) {
+        const total=m.poll.options.reduce((n,o)=>n+o.votes,0);
+        content += `<div class="poll"><b>${esc(m.body)}</b><small>Escolha uma opção</small>${m.poll.options.map(o=>`<button type="button" class="poll-option ${m.poll.selected===o.idx?'selected':''}" data-action="vote:${m.id}:${o.idx}"><span>${m.poll.selected===o.idx?'●':'○'} ${esc(o.label)}</span><small>${o.votes} voto(s)</small><progress max="${total||1}" value="${o.votes}"></progress></button>`).join('')}<small>${total} voto(s)</small></div>`;
+    } else if (m.body)
         content += `<p class="${m.kind === 'sticker' && !m.upload_id ? 'sticker' : ''}">${formatMessage(m.body)}</p>`;
 } return `${date}${unread}<article class="bubble ${mine ? 'mine' : ''}" data-message="${m.id}">${c?.kind === 'group' && !mine ? `<div class="sender">${esc(m.sender_name)}</div>` : ''}${m.reply_to && !m.deleted ? `<button class="replyquote" data-action="quote:${m.reply_to}">${esc(quoted ? summary(quoted) : 'Mensagem anterior')}</button>` : ''}${content}<div class="meta">${m.starred ? '★ ' : ''}${m.edited ? 'editada · ' : ''}${time(m.created)} ${m.pending ? (m.failed ? button('Falhou · reenviar','retry:'+m.id,'retry') : '<span aria-label="Enviando">◷</span>') : mine ? `<span class="ticks ${seen ? 'read' : ''}">${seen || got ? '✓✓' : '✓'}</span>` : ''}${!m.pending ? button('⋮', 'message:' + m.id, 'msgmenu', 'Opções da mensagem') : ''}</div>${m.reactions?.length ? `<div class="reaction">${m.reactions.map(r => esc(r.emoji)).join(' ')}</div>` : ''}</article>`; }).join(''); if (bottom || near)
     el.scrollTop = el.scrollHeight;
@@ -149,7 +152,7 @@ async function refreshChats() { chats = await api('/chats'); if (current && !cur
     messages = [];
     reply = null;
     shell();
-} renderSidebar(); const p = peer(currentChat()), presence = $('#presence'); if (presence && p && presence.dataset.typing !== '1') {
+} renderSidebar(); renderProductChat(); const p = currentChat()?.kind==='direct' ? peer(currentChat()) : null, presence = $('#presence'); if (presence && p && presence.dataset.typing !== '1') {
     presence.textContent = p.online ? 'online' : p.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline';
     presence.classList.toggle('online', p.online);
 } for (const c of chats)
@@ -170,7 +173,8 @@ else {
         const tick = el?.querySelector('[data-message="' + m.id + '"] .ticks');
         if (!tick)
             continue;
-        const seen = others.length && others.every(x => x.read_seq >= m.seq), got = others.length && others.every(x => x.delivered_seq >= m.seq);
+        const eligible=others.filter(x=>m.seq>(x.joined_seq||0));
+        const seen = eligible.length && eligible.every(x => x.read_seq >= m.seq), got = eligible.length && eligible.every(x => x.delivered_seq >= m.seq);
         tick.textContent = seen || got ? '✓✓' : '✓';
         tick.classList.toggle('read', !!seen);
     }
@@ -202,13 +206,16 @@ function connect() { events?.close(); events = new EventSource('/api/events'); e
     if (d.chat_id === current)
         go(() => fetchMessages());
     return;
-} if (d.type === 'message' || d.type === 'refresh' || d.type === 'ready')
+} if (d.type === 'message' || d.type === 'refresh' || d.type === 'ready') {
+    if(d.type==='refresh' && (!d.chat_id || d.chat_id===current)) { messages=[]; moreHistory=true; }
+    if(d.type==='message' && d.chat_id===current && messages.length>50 && messages.slice(0,-50).some(m=>m.id===d.message_id)) { messages=[]; moreHistory=true; }
     scheduleRefresh(true);
+}
 else if (d.type === 'presence')
     scheduleRefresh();
 else if (d.type === 'status' && tab === 'status')
     renderSidebar(); }; }
-function start() { pending.clear(); scrolls.clear(); typingChats.clear(); tab = 'chats'; current = null; chats = []; messages = []; delivered.clear(); shell(); connect(); window.DeltaNative?.authenticated(); go(refreshChats); }
+function start() { const joinCode=new URLSearchParams(location.hash.slice(1)).get('join'); if(joinCode&&/^[a-f0-9]{48}$/.test(joinCode)){history.replaceState(null,'',location.pathname);setTimeout(()=>joinGroup(joinCode),0);} pending.clear(); scrolls.clear(); typingChats.clear(); tab = 'chats'; current = null; chats = []; messages = []; delivered.clear(); shell(); connect(); window.DeltaNative?.authenticated(); go(refreshChats); }
 async function send(kind, body = '', upload_id = null) {
     const cid=current; if(!cid) throw Error('Abra uma conversa');
     const id=uuid(), item={id,client_id:id,chat_id:cid,sender:me.id,kind,body,upload_id,reply_to:reply?.id||null,created:Date.now(),pending:true};
@@ -285,7 +292,7 @@ else {
 } })); }), 300); }; if (group)
     $('[data-action="creategroup"]').onclick = () => go(async () => { const r = await api('/chats', 'POST', { kind: 'group', title: $('#gtitle').value, users: [...chosen.keys()] }); closeModal(); await refreshChats(); await openChat(r.id); }); }
 function messageMenu(id) { const m = messages.find(x => x.id === id); if (!m)
-    return; showModal(`${modalTitle('Mensagem')}<div class="quick-reactions">${['❤️','👍','😂','😮','😢','🙏'].map((e,i)=>button(e,'setreact:'+id+':'+i,'soft')).join('')}</div><div class="menu">${button('Responder', 'reply:' + id, 'soft')}${button('Reagir', 'react:' + id, 'soft')}${button(m.starred ? 'Remover dos favoritos' : 'Favoritar', 'star:' + id, 'soft')}${!m.deleted ? button('Encaminhar', 'forward:' + id, 'soft') : ''}${m.sender === me.id && !m.deleted ? (m.kind === 'text' ? button('Editar', 'edit:' + id, 'soft') : '') + button('Apagar para todos', 'delete:' + id, 'soft danger') : ''}${cancel()}</div>`); modal.classList.add('context-sheet'); }
+    return; showModal(`${modalTitle('Mensagem')}<div class="quick-reactions">${['❤️','👍','😂','😮','😢','🙏'].map((e,i)=>button(e,'setreact:'+id+':'+i,'soft')).join('')}</div><div class="menu">${button('Responder', 'reply:' + id, 'soft')}${button('Reagir', 'react:' + id, 'soft')}${button(m.starred ? 'Remover dos favoritos' : 'Favoritar', 'star:' + id, 'soft')}${!m.deleted && m.kind!=='poll' ? button('Encaminhar', 'forward:' + id, 'soft') : ''}${button('Apagar para mim','hide:'+id,'soft danger')}${m.sender===me.id&&!m.deleted?button('Informações de entrega','msg-receipts:'+id,'soft'):''}${m.sender!==me.id&&!m.deleted?button('Denunciar mensagem','reportmsg:'+id,'soft danger'):''}${!m.deleted && (currentChat()?.kind==='direct'||currentChat()?.role==='admin') ? button(currentChat()?.pinned_message===id?'Desafixar mensagem':'Fixar mensagem','pinmsg:'+id,'soft') : ''}${m.sender === me.id && !m.deleted ? (m.kind === 'text' ? button('Editar', 'edit:' + id, 'soft') : '') + button('Apagar para todos', 'delete:' + id, 'soft danger') : ''}${cancel()}</div>`); modal.classList.add('context-sheet'); }
 function profile() { showModal(`${modalTitle('Editar perfil')}<form id="profileform" class="stack"><input name="name" value="${esc(me.name)}" required maxlength="60" placeholder="Nome"><textarea name="bio" maxlength="160" placeholder="Recado">${esc(me.bio)}</textarea><button type="button" class="soft" id="avatarbtn">Alterar foto</button><button class="primary">Salvar</button>${cancel()}</form>`); let av; $('#avatarbtn').onclick = () => go(async () => { const f = await pick('image/*'); if (f) {
     av = (await upload(f)).id;
     toast('Foto selecionada');
@@ -293,7 +300,7 @@ function profile() { showModal(`${modalTitle('Editar perfil')}<form id="profilef
     b.avatar = av; me = (await api('/me', 'PATCH', b)).user; closeModal(); renderSidebar(); }); }; }
 async function chatInfo() { const c = currentChat(); if (!c)
     return; const p = peer(c), isBlocked = c.kind === 'direct' && (await api('/blocks')).some(u => u.id === p.id); if (!me || currentChat()?.id !== c.id)
-    return; showModal(`${modalTitle(c.title)}<div class="stack">${cavatar(c)}${c.kind === 'direct' ? `<p>@${esc(p.username)}</p><p>${esc(p.bio)}</p>${button(isBlocked ? 'Desbloquear contato' : 'Bloquear contato', (isBlocked ? 'unblock:' : 'block:') + p.id, isBlocked ? 'soft' : 'soft danger')}` : c.users.map(u => `<div class="row">${avatar(u, true)}<div class="rowbody">${esc(u.name)} <small>@${esc(u.username)}</small></div>${c.owner === me.id && u.id !== me.id ? button('Remover', 'remove:' + u.id, 'soft danger') : ''}</div>`).join('') + (c.owner === me.id ? button('Adicionar participante', 'addmember', 'soft') + button('Renomear grupo', 'renamegroup', 'soft') : '')}${button('Mídia, links e documentos','gallery','soft')}${cancel()}</div>`); }
+    return; showModal(`${modalTitle(c.title)}<div class="stack">${cavatar(c)}${c.kind === 'direct' ? `<p>@${esc(p.username)}</p><p>${esc(p.bio)}</p>${button(isBlocked ? 'Desbloquear contato' : 'Bloquear contato', (isBlocked ? 'unblock:' : 'block:') + p.id, isBlocked ? 'soft' : 'soft danger')}${!isBlocked?button('Salvar contato','save-contact:'+p.id,'soft'):''}${button('Denunciar contato','reportuser:'+p.id,'soft danger')}` : groupInfo(c)}${button('Mídia, links e documentos','gallery','soft')}${cancel()}</div>`); }
 async function newStatus() { showModal(`${modalTitle('Meu status')}<form class="stack" id="statusform"><textarea name="body" placeholder="O que está acontecendo?" maxlength="700"></textarea><button type="button" class="soft" id="statusfile">Anexar foto ou vídeo</button><button class="primary">Publicar</button>${cancel()}</form>`); let upload_id; $('#statusfile').onclick = () => go(async () => { const f = await pick('image/*,video/*'); if (f) {
     upload_id = (await upload(f)).id;
     toast('Mídia selecionada');
@@ -344,6 +351,88 @@ async function experienceAction(a) {
     if(a.startsWith('quote:')){const id=a.slice(6);let el=document.querySelector(`[data-message="${id}"]`);if(!el&&moreHistory){await fetchMessages(false,true);el=document.querySelector(`[data-message="${id}"]`);}if(el){el.scrollIntoView({block:'center'});el.classList.add('highlight-message');setTimeout(()=>el.classList.remove('highlight-message'),1500);}else toast('Mensagem fora do histórico carregado.');return true;}
     if(a.startsWith('retry:')){const item=pending.get(a.slice(6));if(item)await transmit(item);return true;}
     if(a.startsWith('play:')||a.startsWith('speed:')){const id=a.split(':')[1],v=document.querySelector(`[data-message="${id}"] .voice`), audio=v?.querySelector('audio');if(audio){if(a.startsWith('play:')){if(audio.paused){document.querySelectorAll('.voice audio').forEach(x=>{if(x!==audio)x.pause();});await audio.play();}else audio.pause();}else{audio.playbackRate=audio.playbackRate===1?1.5:audio.playbackRate===1.5?2:1;v.querySelector('.speed').textContent=audio.playbackRate+'×';}}return true;}
+    return false;
+}
+function renderProductChat() {
+    const c=currentChat(), banner=$('#pinnedBanner'), compose=$('.compose');
+    if(!c||!banner||!compose)return;
+    banner.hidden=!c.pinned_message;
+    banner.innerHTML=c.pinned_message ? `<button data-action="jumpmsg:${esc(c.pinned_message)}" class="row">◆ ${esc(c.pinned_preview||'Mensagem fixada')}</button>${c.kind==='direct'||c.role==='admin'?button('Desafixar','unpinmsg','soft'):''}` : '';
+    const restricted=c.kind==='group'&&c.admins_only&&c.role!=='admin';
+    compose.querySelectorAll('button,textarea').forEach(el=>el.disabled=restricted);
+    const draft=$('#draft'); if(draft) draft.placeholder=restricted?'Somente administradores enviam mensagens':'Mensagem';
+}
+function groupInfo(c) {
+    const admin=c.role==='admin', owner=c.owner===me.id;
+    return `<p>${esc(c.description||'Sem descrição')}</p><p class="muted">${c.users.length} participantes</p>`+c.users.map(u=>`<div class="group-person"><div class="row">${avatar(u,true)}<div class="rowbody">${esc(u.name)} <small>@${esc(u.username)}</small><br><small>${u.id===c.owner?'Dono':u.role==='admin'?'Administrador':'Membro'}</small></div></div><div class="actions">${admin&&u.id!==me.id&&u.id!==c.owner&&(u.role!=='admin'||owner)?button('Remover','remove:'+u.id,'soft danger'):''}${owner&&u.id!==me.id?button(u.role==='admin'?'Remover admin':'Tornar admin',(u.role==='admin'?'demote:':'promote:')+u.id,'soft'):''}</div></div>`).join('')+(admin?button('Adicionar participante','addmember','soft')+button('Convites e solicitações','group-invites','soft'):'')+(admin||!c.edit_admins_only?button('Editar grupo','group-settings','soft'):'')+button('Sair do grupo','group-leave','soft danger');
+}
+function groupSettings() {
+    const c=currentChat(); if(!c)return;
+    showModal(`${modalTitle('Editar grupo')}<form id="groupSettings" class="stack"><label>Nome<input name="title" maxlength="80" required value="${esc(c.title)}"></label><label>Descrição<textarea name="description" maxlength="500">${esc(c.description)}</textarea></label><button type="button" class="soft" id="groupPhoto">Alterar foto do grupo</button><small id="groupPhotoState"></small>${c.role==='admin'?`<label><input type="checkbox" name="admins_only" ${c.admins_only?'checked':''}> Só admins enviam mensagens</label><label><input type="checkbox" name="edit_admins_only" ${c.edit_admins_only?'checked':''}> Só admins editam dados</label>`:''}<button class="primary">Salvar</button>${cancel()}</form>`);
+    let groupAvatar; $('#groupPhoto').onclick=()=>go(async()=>{const f=await pick('image/*');if(f){groupAvatar=(await upload(f)).id;$('#groupPhotoState').textContent='Foto selecionada';}});
+    $('#groupSettings').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);go(async()=>{const b={title:f.get('title'),description:f.get('description')};if(groupAvatar)b.avatar=groupAvatar;if(c.role==='admin'){b.admins_only=f.has('admins_only');b.edit_admins_only=f.has('edit_admins_only');}await api('/chats/'+c.id+'/members','PATCH',b);await refreshChats();await chatInfo();});};
+}
+let productSearchResults=[];
+function serverSearch(cid=null) {
+    showModal(`${modalTitle(cid?'Buscar na conversa':'Buscar em todas as conversas')}<form id="productSearch" class="stack"><input name="q" placeholder="Palavras da mensagem" minlength="2" maxlength="100" required><button class="primary">Pesquisar</button></form><div id="productResults" class="stack"></div>${cancel()}`);
+    const form=$('#productSearch'); form.onsubmit=e=>{e.preventDefault();const q=new FormData(form).get('q');go(async()=>{const list=await api('/search/messages?q='+encodeURIComponent(q)+(cid?'&chat='+encodeURIComponent(cid):''));if($('#productSearch')!==form)return;productSearchResults=list;$('#productResults').innerHTML=list.map((m,i)=>`<button class="row" data-action="search-result:${i}"><div class="rowbody"><b>${esc(chats.find(c=>c.id===m.chat_id)?.title||m.chat_title||'Conversa')}</b><br>${esc(summary(m))}<br><small>${day(m.created)} · ${esc(m.sender_name)}</small></div></button>`).join('')||'<p>Nenhum resultado.</p>';});};
+    form.elements.q.focus();
+}
+async function jumpToMessage(cid,mid,seq) {
+    if(current!==cid) await openChat(cid);
+    if(seq && !messages.some(m=>m.id===mid)) {
+        const r=await api('/chats/'+cid+'/messages?before='+(seq+1));
+        if(current!==cid)return; messages=r.messages; receipts=r.receipts; moreHistory=r.messages.length===50; renderMessages(true);
+    }
+    const el=[...document.querySelectorAll('[data-message]')].find(e=>e.dataset.message===mid);
+    if(el){el.scrollIntoView({block:'center'});el.classList.add('highlight-message');setTimeout(()=>el.classList.remove('highlight-message'),1500);}else toast('Mensagem fora do histórico carregado.');
+}
+function joinGroup(code='') {
+    showModal(`${modalTitle('Entrar no grupo')}<form id="joinGroup" class="stack"><label>Link ou código do convite<input name="code" required maxlength="300" value="${esc(code)}"></label><button class="primary">Entrar</button>${cancel()}</form>`);
+    $('#joinGroup').onsubmit=e=>{e.preventDefault();const raw=String(new FormData(e.target).get('code')).trim();go(async()=>{let code=raw;if(raw.startsWith('https://')||raw.startsWith('http://')){const url=new URL(raw);if(url.origin!==location.origin)throw Error('Link de convite inválido');code=new URLSearchParams(url.hash.slice(1)).get('join')||'';}const r=await api('/group-join','POST',{code});closeModal();if(r.pending)toast('Solicitação enviada aos administradores');else{await refreshChats();await openChat(r.id);}});};
+}
+async function groupInvites() {
+    const cid=current;if(!cid)return;
+    const [invite,requests]=await Promise.all([api('/chats/'+cid+'/invite'),api('/chats/'+cid+'/join-requests')]);if(current!==cid)return;
+    showModal(`${modalTitle('Convites de grupo')}<div class="stack"><p>${invite&&invite.expiry>Date.now()?'Convite ativo até '+day(invite.expiry):'Nenhum convite ativo'}</p><label><input type="checkbox" id="joinApproval" checked> Exigir aprovação dos administradores</label>${button('Gerar novo convite','invite-new','primary')}${invite?button('Revogar convite','invite-revoke','soft danger'):''}<h3>Solicitações de entrada</h3>${requests.map(r=>`<div class="group-person"><b>${esc(r.name)}</b><small> @${esc(r.username)}</small><div class="actions">${button('Aprovar','approve:'+r.user_id,'soft')}${button('Recusar','reject:'+r.user_id,'soft danger')}</div></div>`).join('')||'<p>Nenhuma solicitação.</p>'}${cancel()}</div>`);
+}
+async function savedContacts() {
+    const list=await api('/contacts');showModal(`${modalTitle('Meus contatos')}<div class="stack">${list.map(u=>`<div class="group-person"><button class="row" data-action="contact-open:${u.id}">${avatar(u,true)}<span>${esc(u.name)}<br><small>@${esc(u.username)}</small></span></button><div class="actions">${button(u.favorite?'Remover favorito':'Favoritar','contact-fav:'+u.id+':'+Number(!u.favorite),'soft')}${button('Remover','contact-remove:'+u.id,'soft danger')}</div></div>`).join('')||'<p>Salve contatos nas informações da conversa privada.</p>'}${button('Nova conversa','new','soft')}${cancel()}</div>`);
+}
+async function productAction(a) {
+    const c=currentChat(), [k,id,extra]=a.split(':');
+    if(a==='join-group'){joinGroup();return true;}
+    if(a==='group-invites'){await groupInvites();return true;}
+    if(a==='invite-new'){const r=await api('/chats/'+current+'/invite','POST',{approval:$('#joinApproval').checked});const link=location.origin+'/#join='+r.code;showModal(`${modalTitle('Novo convite')}<p>O código expira em 7 dias. Compartilhe apenas com quem deve entrar.</p><input id="inviteLink" readonly value="${esc(link)}">${button('Copiar link','copy-invite','primary')}${button('Voltar','group-invites','soft')}${cancel()}`);return true;}
+    if(a==='copy-invite'){const el=$('#inviteLink');el.select();try{await navigator.clipboard.writeText(el.value);toast('Link copiado');}catch{toast('Selecione e copie o link manualmente');}return true;}
+    if(a==='invite-revoke'){await api('/chats/'+current+'/invite','DELETE');await groupInvites();return true;}
+    if(k==='approve'||k==='reject'){await api('/chats/'+current+'/join-requests','POST',{user_id:id,approve:k==='approve'});await groupInvites();return true;}
+    if(a==='contacts'){await savedContacts();return true;}
+    if(k==='save-contact'){await api('/contacts','POST',{target:id,enabled:true});toast('Contato salvo');return true;}
+    if(k==='contact-fav'||k==='contact-remove'){await api('/contacts','POST',{target:id,enabled:k!=='contact-remove',favorite:extra==='1'});await savedContacts();return true;}
+    if(k==='contact-open'){const r=await api('/chats','POST',{users:[id]});closeModal();await refreshChats();await openChat(r.id);return true;}
+    if(k==='reportuser'||k==='reportmsg'){showModal(`${modalTitle('Denunciar')}<form id="reportForm" class="stack"><label>Motivo<textarea name="reason" required maxlength="500"></textarea></label><button class="primary">Enviar denúncia</button>${cancel()}</form>`);$('#reportForm').onsubmit=e=>{e.preventDefault();const reason=new FormData(e.target).get('reason');go(async()=>{await api('/reports','POST',{reason,[k==='reportmsg'?'message_id':'target']:id});closeModal();toast('Denúncia registrada');});};return true;}
+    if(a==='global-search' ||a==='server-search'){serverSearch(a==='server-search'?current:null);return true;}
+    if(k==='search-result'){const m=productSearchResults[Number(id)];closeModal();if(m)await jumpToMessage(m.chat_id,m.id,m.seq);return true;}
+    if(k==='jumpmsg'){await jumpToMessage(current,id,c?.pinned_seq);return true;}
+    if(k==='msg-receipts'){const m=messages.find(x=>x.id===id);if(!m)return true;const list=receipts.filter(r=>r.user_id!==me.id&&m.seq>(r.joined_seq||0));showModal(`${modalTitle('Informações de entrega')}<div class="stack">${list.map(r=>`<div class="row"><div class="rowbody">${esc(c.users.find(u=>u.id===r.user_id)?.name||'Participante')}</div><small>${r.read_seq>=m.seq?'Lida':r.delivered_seq>=m.seq?'Entregue':'Enviada'}</small></div>`).join('')||'<p>Nenhum destinatário atual.</p>'}${cancel()}</div>`);return true;}
+    if(k==='hide'){showModal(`${modalTitle('Apagar para mim?')}<p>A mensagem será ocultada apenas para você.</p>${button('Apagar','confirmhide:'+id,'soft danger')}${cancel()}`);return true;}
+    if(k==='confirmhide'){await api('/messages/'+id+'/hide','POST',{});messages=messages.filter(m=>m.id!==id);closeModal();await refreshChats();await fetchMessages();return true;}
+    if(k==='pinmsg'||a==='unpinmsg'){await api('/chats/'+current+'/pin-message','PATCH',{message_id:k==='pinmsg'&&c.pinned_message!==id?id:null});closeModal();await refreshChats();return true;}
+    if(a==='disappearing'){showModal(`${modalTitle('Mensagens temporárias')}<p>Aplica-se somente a novas mensagens.</p><div class="stack">${[[0,'Desativadas'],[86400,'24 horas'],[604800,'7 dias'],[7776000,'90 dias']].map(([n,label])=>button((c.disappearing_seconds===n?'✓ ':'')+label,'expire:'+n,'soft')).join('')}${cancel()}</div>`);return true;}
+    if(k==='expire'){await api('/chats/'+current+'/disappearing','PATCH',{seconds:Number(id)});closeModal();await refreshChats();return true;}
+    if(a==='group-settings'){groupSettings();return true;}
+    if(a==='group-leave'){showModal(`${modalTitle('Sair do grupo?')}<p>Você deixará de receber mensagens. Se for o dono, outro participante assumirá o grupo.</p>${button('Sair','confirmleave','soft danger')}${cancel()}`);return true;}
+    if(a==='confirmleave'){await api('/chats/'+current+'/members','PATCH',{leave:true});closeModal();await refreshChats();return true;}
+    if(k==='promote'||k==='demote'){await api('/chats/'+current+'/members','PATCH',{[k]:id});await refreshChats();await chatInfo();return true;}
+    if(a==='poll-new') {
+        const cid=current;showModal(`${modalTitle('Criar enquete')}<form id="pollForm" class="stack"><input name="question" placeholder="Pergunta" required maxlength="500"><div id="pollOptions"><input name="option" placeholder="Opção 1" required maxlength="100"><input name="option" placeholder="Opção 2" required maxlength="100"></div><button type="button" class="soft" id="pollAdd">Adicionar opção</button><button class="primary">Enviar enquete</button>${cancel()}</form>`);
+        $('#pollAdd').onclick=()=>{const el=$('#pollOptions'),n=el.children.length;if(n<10)el.insertAdjacentHTML('beforeend',`<input name="option" placeholder="Opção ${n+1}" required maxlength="100">`);};
+        const form=$('#pollForm');form.onsubmit=e=>{e.preventDefault();const f=new FormData(form);go(async()=>{await api('/chats/'+cid+'/messages','POST',{kind:'poll',body:f.get('question'),options:f.getAll('option'),client_id:uuid()});closeModal();if(current===cid)await fetchMessages(true);});};return true;
+    }
+    if(k==='vote'){const m=messages.find(x=>x.id===id),option=Number(extra);if(m?.poll)await api('/messages/'+id+'/vote','POST',{option:m.poll.selected===option?null:option});await fetchMessages();return true;}
+    if(a==='sessions'){const list=await api('/sessions');showModal(`${modalTitle('Aparelhos conectados')}<div class="stack">${list.map(s=>`<div class="row"><div class="rowbody"><b>${s.current?'Este aparelho':'Outra sessão'}</b><br><small>Expira em ${day(s.expiry)} ${time(s.expiry)}</small></div>${s.current?'':button('Encerrar','revoke:'+s.id,'soft danger')}</div>`).join('')}${cancel()}</div>`);return true;}
+    if(k==='revoke'){await api('/sessions/'+id,'DELETE');await productAction('sessions');return true;}
     return false;
 }
 function initExperience() {
@@ -408,16 +497,16 @@ async function action(a) { if (a.startsWith('auth-')) {
     return newChat(); if (a === 'newgroup')
     return newChat(true); if (a === 'creategroup')
     return; if (a === 'topmenu') {
-    showModal(`${modalTitle('DeltaChat')}<div class="menu">${button('Nova conversa', 'new', 'soft')}${button('Novo grupo', 'newgroup', 'soft')}${button('Meu perfil', 'tab-settings', 'soft')}${button('Favoritas', 'stars', 'soft')}${cancel()}</div>`);
+    showModal(`${modalTitle('DeltaChat')}<div class="menu">${button('Nova conversa', 'new', 'soft')}${button('Novo grupo', 'newgroup', 'soft')}${button('Entrar por convite','join-group','soft')}${button('Meus contatos','contacts','soft')}${button('Meu perfil', 'tab-settings', 'soft')}${button('Favoritas', 'stars', 'soft')}${cancel()}</div>`);
     return;
-} if(await experienceAction(a)) return; if (a === 'send')
+} if(await productAction(a)) return; if(await experienceAction(a)) return; if (a === 'send')
     return sendText(); if (a === 'record')
     return toggleRecord(); if (a === 'older')
     return fetchMessages(false, true); if (a === 'replycancel') {
     reply = null;
     return renderReply();
 } if (a === 'attach') {
-    showModal(`${modalTitle('Anexar')}<div class="menu">${[['image', 'Foto'], ['video', 'Vídeo'], ['audio', 'Áudio'], ['file', 'Documento']].map(([k, t]) => button(t, 'attach:' + k, 'soft')).join('')}${cancel()}</div>`);
+    showModal(`${modalTitle('Anexar')}<div class="menu">${[['image', 'Foto'], ['video', 'Vídeo'], ['audio', 'Áudio'], ['file', 'Documento']].map(([k, t]) => button(t, 'attach:' + k, 'soft')).join('')}${button('Enquete','poll-new','soft')}${cancel()}</div>`);
     return;
 } if (a.startsWith('attach:'))
     return attach(a.split(':')[1]); if (a === 'stickers')
@@ -428,7 +517,7 @@ async function action(a) { if (a.startsWith('auth-')) {
     return messageMenu(a.slice(8)); if (a === 'chatinfo')
     return chatInfo(); if (a === 'chatmenu') {
     const c = currentChat();
-    showModal(`${modalTitle('Conversa')}<div class="menu">${button('Informações', 'chatinfo', 'soft')}${button('Buscar mensagens','searchchat','soft')}${button('Mídia, links e documentos','gallery','soft')}${button(c.pinned ? 'Desafixar' : 'Fixar', 'pref:pinned', 'soft')}${button(c.archived ? 'Desarquivar' : 'Arquivar', 'pref:archived', 'soft')}${button(c.muted ? 'Reativar aviso' : 'Silenciar', 'pref:muted', 'soft')}${cancel()}</div>`);
+    showModal(`${modalTitle('Conversa')}<div class="menu">${button('Informações', 'chatinfo', 'soft')}${button('Buscar mensagens','server-search','soft')}${button('Mídia, links e documentos','gallery','soft')}${button(c.pinned ? 'Desafixar' : 'Fixar', 'pref:pinned', 'soft')}${button(c.archived ? 'Desarquivar' : 'Arquivar', 'pref:archived', 'soft')}${button(c.muted ? 'Reativar aviso' : 'Silenciar', 'pref:muted', 'soft')}${c.kind==='direct'||c.role==='admin'?button('Mensagens temporárias','disappearing','soft'):''}${cancel()}</div>`);
     return;
 } if (a.startsWith('pref:')) {
     const c = currentChat(), k = a.slice(5);
@@ -459,6 +548,7 @@ async function action(a) { if (a.startsWith('auth-')) {
         await action('blocks');
     else
         await chatInfo();
+    messages=[]; moreHistory=true; await refreshChats(); if(current) await fetchMessages();
     toast(enabled ? 'Contato bloqueado' : 'Contato desbloqueado');
     return;
 } if (a === 'logout') {

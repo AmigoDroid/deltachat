@@ -1,5 +1,5 @@
 // Apenas o shell estático público; nunca cachear sessão, mensagens ou mídias privadas.
-const CACHE = 'deltachat-shell-phase1-v1';
+const CACHE = 'deltachat-shell-phase2-v1';
 const SHELL = ['/', '/app.js', '/style.css', '/css/tokens.css', '/css/experience.css', '/logo.svg', '/wallpaper.svg', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/js/utils.js', '/js/components.js', '/js/icons.js', '/js/http.js', '/js/media.js', '/js/calls.js', '/js/experience.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('deltachat-shell-') && k !== CACHE).map(k => caches.delete(k))))));

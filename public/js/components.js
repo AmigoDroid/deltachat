@@ -5,4 +5,4 @@ export const avatar = (u, mini = false) => `<span class="avatar ${mini ? 'mini' 
 export const button = (text, act, cls = 'icon', title = '') => `<button type="button" class="${cls}" data-action="${act}" aria-label="${esc(title || text)}" title="${esc(title || text)}">${iconFor(text, act) || text}</button>`;
 export function summary(m) { if (!m)
     return 'Comece uma conversa'; if (m.deleted)
-    return 'Mensagem apagada'; return ({ audio: '🎙 Áudio', image: '▧ Foto', video: '▷ Vídeo', sticker: '☺ Figurinha', file: '▤ Documento' }[m.kind] || m.body); }
+    return 'Mensagem apagada'; return ({ audio: '🎙 Áudio', image: '▧ Foto', video: '▷ Vídeo', sticker: '☺ Figurinha', file: '▤ Documento', poll:'Enquete: '+m.body }[m.kind] || m.body); }

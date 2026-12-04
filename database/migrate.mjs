@@ -1,7 +1,8 @@
 
 import initial from './migrations/001-initial.cjs';
 import indexes from './migrations/002-indexes.cjs';
-const migrations = [initial, indexes];
+import product from './migrations/003-product.cjs';
+const migrations = [initial, indexes, product];
 export function migrate(db) {
     db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(id INTEGER PRIMARY KEY, name TEXT NOT NULL, applied INTEGER NOT NULL)');
     for (const migration of migrations) {

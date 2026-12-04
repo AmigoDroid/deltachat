@@ -1,3 +1,4 @@
+import { visibleMessage } from './visibility.model.mjs';
 import { db, one, all, run } from '../database/connection.mjs';
 import { publicUser } from './user.model.mjs';
 import { messageRow } from './message.model.mjs';
@@ -11,19 +12,20 @@ export function blocked(a, b) {
     return !!one('SELECT 1 FROM blocks WHERE (owner=? AND target=?) OR (owner=? AND target=?)', a, b, b, a);
 }
 export function chats(u) {
-    return all(`SELECT c.*,m.read_seq,COALESCE(p.archived,0) archived,COALESCE(p.muted,0) muted,COALESCE(p.pinned,0) pinned,(SELECT COUNT(*) FROM messages x WHERE x.chat_id=c.id AND x.seq>m.read_seq AND x.sender<>m.user_id AND x.deleted=0) unread FROM members m JOIN chats c ON c.id=m.chat_id LEFT JOIN prefs p ON p.user_id=m.user_id AND p.chat_id=m.chat_id WHERE m.user_id=?`, u).map(c => {
-        const users = all('SELECT u.* FROM members m JOIN users u ON u.id=m.user_id WHERE m.chat_id=?', c.id).map(publicUser);
+    return all(`SELECT c.*,m.read_seq,m.role,m.joined_seq,COALESCE(p.archived,0) archived,COALESCE(p.muted,0) muted,COALESCE(p.pinned,0) pinned,(SELECT COUNT(*) FROM messages x WHERE x.chat_id=c.id AND x.seq>m.read_seq AND x.sender<>m.user_id AND x.deleted=0 AND ${visibleMessage("x", "m")}) unread FROM members m JOIN chats c ON c.id=m.chat_id LEFT JOIN prefs p ON p.user_id=m.user_id AND p.chat_id=m.chat_id WHERE m.user_id=?`, u).map(c => {
+        const users = all('SELECT u.*,m.role FROM members m JOIN users u ON u.id=m.user_id WHERE m.chat_id=?', c.id).map(row => ({...publicUser(row),role:row.role}));
         const other = users.find(x => x.id !== u);
-        const last = one('SELECT * FROM messages WHERE chat_id=? ORDER BY seq DESC LIMIT 1', c.id);
-        return { ...c, title: c.kind === 'direct' ? other?.name : c.title, users, last: last ? messageRow(last, u) : null };
+        const last = one(`SELECT m.* FROM messages m JOIN members p ON p.chat_id=m.chat_id WHERE m.chat_id=? AND p.user_id=? AND ${visibleMessage()} ORDER BY m.seq DESC LIMIT 1`, c.id, u);
+        const pin = c.pinned_message && one(`SELECT m.* FROM messages m JOIN members p ON p.chat_id=m.chat_id WHERE m.id=? AND m.chat_id=? AND p.user_id=? AND m.deleted=0 AND ${visibleMessage()}`, c.pinned_message, c.id, u); 
+        return { ...c, pinned_message: pin?.id || null, pinned_preview: pin?.body || null, pinned_seq: pin?.seq || null, title: c.kind === 'direct' ? other?.name : c.title, users, last: last ? messageRow(last, u) : null };
     }).sort((a, b) => b.pinned - a.pinned || (b.last?.created || b.created) - (a.last?.created || a.created));
 }
 export function createChat(id, kind, title, created, owner, key, participants) {
     db.exec('BEGIN');
     try {
-        run('INSERT INTO chats VALUES(?,?,?,?,?,?)', id, kind, title, created, owner, key);
+        run('INSERT INTO chats(id,kind,title,created,owner,direct_key) VALUES(?,?,?,?,?,?)', id, kind, title, created, owner, key);
         for (const participant of participants)
-            run('INSERT INTO members(chat_id,user_id) VALUES(?,?)', id, participant);
+            run('INSERT INTO members(chat_id,user_id,role) VALUES(?,?,?)', id, participant, kind === 'group' && participant === owner ? 'admin' : 'member');
         db.exec('COMMIT');
     }
     catch (error) {

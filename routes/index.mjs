@@ -8,7 +8,8 @@ import { statusController } from '../controllers/status.controller.mjs';
 import { callController } from '../controllers/call.controller.mjs';
 import { authenticate } from '../middlewares/auth.mjs';
 import { fail } from '../utils/common.mjs';
-const authenticated = [sessionController, userController, chatController, messageController, mediaController, statusController, callController];
+import { productController } from '../controllers/product.controller.mjs';
+const authenticated = [productController, sessionController, userController, chatController, messageController, mediaController, statusController, callController];
 export async function route(ctx) {
     if (await authController(ctx) !== false)
         return;

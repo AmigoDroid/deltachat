@@ -1,3 +1,5 @@
+import { expireMessages } from "../models/product.model.mjs";
+import { broadcastChat } from "../realtime/events.mjs";
 import { unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { one, all, run } from '../database/connection.mjs';
@@ -9,6 +11,7 @@ import { closeCall } from '../services/call.service.mjs';
 export function startMaintenance() {
     run("UPDATE calls SET state='ended',ended=? WHERE state IN ('ringing','accepted')", now());
     setInterval(() => {
+        for(const c of expireMessages()) broadcastChat(c.chat_id,"refresh");
         for (const set of clients.values())
             for (const r of set) {
                 if (!one('SELECT 1 FROM sessions WHERE hash=? AND expiry>?', r.dcSession, now()))
@@ -27,7 +30,7 @@ export function startMaintenance() {
         run('DELETE FROM sessions WHERE expiry<?', now());
         run('DELETE FROM codes WHERE expiry<?', now());
         run('DELETE FROM statuses WHERE created<?', now() - 86400000);
-        for (const a of all('SELECT id FROM uploads WHERE created<? AND NOT EXISTS(SELECT 1 FROM messages WHERE upload_id=uploads.id) AND NOT EXISTS(SELECT 1 FROM users WHERE avatar=uploads.id) AND NOT EXISTS(SELECT 1 FROM statuses WHERE upload_id=uploads.id)', now() - 86400000)) {
+        for (const a of all('SELECT id FROM uploads WHERE created<? AND NOT EXISTS(SELECT 1 FROM messages WHERE upload_id=uploads.id) AND NOT EXISTS(SELECT 1 FROM chats WHERE avatar=uploads.id) AND NOT EXISTS(SELECT 1 FROM users WHERE avatar=uploads.id) AND NOT EXISTS(SELECT 1 FROM statuses WHERE upload_id=uploads.id)', now() - 86400000)) {
             try {
                 unlinkSync(join(media, a.id));
             }
