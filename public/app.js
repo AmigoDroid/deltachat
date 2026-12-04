@@ -152,14 +152,14 @@ function renderChat() { discardVoicePreview(); const el = $('#chat'), c = curren
     return; if (!c) {
     el.innerHTML = `<div class="empty chat-empty"><div><img src="/logo.svg" alt=""><h2>DeltaChat</h2><p>Envie e receba mensagens com rapidez e privacidade.</p></div><small class="empty-lock">${icon('lock')} Suas mensagens pessoais são privadas</small></div>`;
     return;
-} const p = peer(c); el.innerHTML = `<header class="chathead">${button('', 'back', 'icon back', 'Voltar', 'back')}${cavatar(c)}<div class="rowbody" data-action="chatinfo"><div class="ellipsis"><b>${esc(c.title)}</b></div><small id="presence" class="${p?.online ? 'online' : ''}">${esc(c.kind === 'group' ? `${c.users.length} participantes` : p?.online ? 'online' : p?.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline')}</small></div>${c.kind === 'direct' ? button('', 'voicecall', 'icon', 'Chamada de áudio', 'phone') + button('', 'videocall', 'icon', 'Chamada de vídeo', 'video') : ''}${button('', 'chatmenu', 'icon', 'Menu da conversa', 'more')}</header><div id="pinnedBanner" class="pinned-banner" hidden></div><div id="chatSearch" class="chat-search" hidden><input id="messageSearch" placeholder="Buscar no histórico carregado" aria-label="Buscar mensagens"><button data-action="searchclose">Fechar</button></div><div id="messages" class="messagearea"><div class="chat-skeleton" aria-label="Carregando mensagens"><span></span><span></span><span></span></div></div><button id="jumpLatest" class="jump-latest" data-action="latest" hidden aria-label="Última mensagem">↓</button><div id="replybar" class="replybar" hidden></div><div class="compose"><div class="compose-box">${button('', 'stickers', 'icon', 'Figurinhas e emojis', 'smile')}<textarea id="draft" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>${button('', 'attach', 'icon', 'Anexar arquivo', 'attach')}</div>${button('', 'record', 'primary compose-action', 'Gravar áudio', 'mic')}${button('', 'send', 'primary compose-action', 'Enviar', 'send')}</div><section id="emojiPanel" class="emoji-panel" hidden aria-label="Emojis e figurinhas"></section>`; $('#draft').value = localGet('draft:'+me.id+':'+current,''); $('#draft').oninput = e => { localSet('draft:'+me.id+':'+current,e.target.value); updateComposer(); const d = e.target; d.style.height = 'auto'; d.style.height = Math.min(d.scrollHeight, 110) + 'px'; if (Date.now() - lastTyping > 2500) {
+} const p = peer(c); el.innerHTML = `<header class="chathead">${button('', 'back', 'icon back', 'Voltar', 'back')}${cavatar(c)}<div class="rowbody" data-action="chatinfo"><div class="ellipsis"><b>${esc(c.title)}</b></div><small id="presence" class="${p?.online ? 'online' : ''}">${esc(c.kind === 'group' ? `${c.users.length} participantes` : p?.online ? 'online' : p?.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline')}</small></div>${c.kind === 'direct' ? button('', 'voicecall', 'icon', 'Chamada de áudio', 'phone') + button('', 'videocall', 'icon', 'Chamada de vídeo', 'video') : ''}${button('', 'chatmenu', 'icon', 'Menu da conversa', 'more')}</header><div id="pinnedBanner" class="pinned-banner" hidden></div><div id="chatSearch" class="chat-search" hidden><input id="messageSearch" placeholder="Buscar no histórico carregado" aria-label="Buscar mensagens"><button data-action="searchclose">Fechar</button></div><div id="messages" class="messagearea"><div class="chat-skeleton" aria-label="Carregando mensagens"><span></span><span></span><span></span></div></div><button id="jumpLatest" class="jump-latest" data-action="latest" hidden aria-label="Última mensagem">↓</button><div id="replybar" class="replybar" hidden></div><div class="compose"><div class="compose-box">${button('', 'stickers', 'icon', 'Figurinhas e emojis', 'smile')}<textarea id="draft" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>${button('', 'attach', 'icon', 'Anexar arquivo', 'attach')}${button('', 'camera', 'icon', 'Tirar foto', 'camera')}</div>${button('', 'record', 'primary compose-action', 'Gravar áudio', 'mic')}${button('', 'send', 'primary compose-action', 'Enviar', 'send')}</div><section id="emojiPanel" class="emoji-panel" hidden aria-label="Emojis e figurinhas"></section>`; $('#draft').value = localGet('draft:'+me.id+':'+current,''); $('#draft').oninput = e => { localSet('draft:'+me.id+':'+current,e.target.value); updateComposer(); const d = e.target; d.style.height = 'auto'; d.style.height = Math.min(d.scrollHeight, 110) + 'px'; if (Date.now() - lastTyping > 2500) {
     lastTyping = Date.now();
     go(() => api('/chats/' + current + '/typing', 'POST', {}));
 } }; $('#draft').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     go(sendText);
 } }; $('#messageSearch').oninput = e => { chatQuery=e.target.value; renderMessages(); }; $('#messages').onscroll = () => { const m=$('#messages'); if (!m) return; scrolls.set(current,m.scrollTop); $('#jumpLatest').hidden=m.scrollHeight-m.scrollTop-m.clientHeight<120; if(m.scrollHeight>m.clientHeight+20 && m.scrollTop<35 && moreHistory && messages.length && !loadingOlder && !chatQuery) go(()=>fetchMessages(false,true)); }; updateComposer(); if(!chatLoading)renderMessages(true); renderReply(); renderProductChat(); }
-function updateComposer() { const d=$('#draft'); if(!d)return; const send=$('[data-action="send"]'), mic=$('[data-action="record"]'); if(send) send.hidden=!!record||!d.value.trim(); if(mic) mic.hidden=!!d.value.trim()&&!record; }
+function updateComposer() { const d=$('#draft'); if(!d)return; const hasText=!!d.value.trim(), send=$('[data-action="send"]'), mic=$('[data-action="record"]'), cam=$('.compose-box [data-action="camera"]'); if(send) send.hidden=!!record||!hasText; if(mic) mic.hidden=hasText&&!record; if(cam) cam.hidden=hasText; }
 function renderReply() { const el = $('#replybar'); if (!el)
     return; el.hidden = !reply; el.innerHTML = reply ? `<div class="ellipsis">Respondendo: ${esc(summary(reply))}</div>${button('', 'replycancel', 'icon', 'Cancelar resposta', 'close')}` : ''; }
 function renderMessages(bottom = false) { const el = $('#messages'); if (!el)
@@ -274,8 +274,68 @@ async function sendText() {
     d.value=''; localSet('draft:'+me.id+':'+current,''); updateComposer(); await send('text',text);
 }
 async function attach(kind) {
-    closeEmoji(); closeModal(); const cid=current, selected=await pick(({image:'image/*',video:'video/*',audio:'audio/*',sticker:'image/png,image/webp,image/jpeg',file:'*/*'})[kind],true);
+    closeEmoji(); closeModal(); const cid=current;
+    if (kind === 'gallery') return openMediaGrid(cid);
+    const selected=await pick(({image:'image/*',video:'video/*',audio:'audio/*',sticker:'image/png,image/webp,image/jpeg',file:'*/*'})[kind],true);
     if(!selected.length||current!==cid||!me)return; previewFiles(selected.slice(0,10),kind,cid);
+}
+async function openCamera() {
+    closeEmoji(); closeModal(); const cid = current; if (!cid || !me) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+        const photo = await pick('image/*', false, 'environment');
+        if (photo && current === cid && me) previewFiles([photo], 'image', cid);
+        return;
+    }
+    let facing = 'environment', stream = null, stopped = false;
+    openViewer('camera-capture', `<div class="camera-viewer"><div class="viewer-head">${button('', 'close', 'icon', 'Fechar câmera', 'close')}<b>Câmera</b>${button('', 'cam-flip', 'icon', 'Virar câmera', 'switch-camera')}</div><div class="camera-stage"><video id="camPreview" autoplay playsinline muted></video></div><div class="camera-bar">${button('', 'cam-gallery', 'icon', 'Galeria', 'image')}<button type="button" id="camShutter" class="cam-shutter" aria-label="Tirar foto"></button><span class="cam-spacer"></span></div></div>`);
+    const video = $('#camPreview'), flipBtn = modal.querySelector('[data-action="cam-flip"]');
+    const stopStream = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; };
+    mediaCleanup = () => { stopped = true; stopStream(); };
+    async function startStream() {
+        stopStream();
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: false });
+            if (stopped) return stopStream();
+            video.srcObject = stream;
+        } catch {
+            closeModal();
+            const photo = await pick('image/*', false, 'environment');
+            if (photo && current === cid && me) previewFiles([photo], 'image', cid);
+        }
+    }
+    if (flipBtn) { flipBtn.removeAttribute('data-action'); flipBtn.onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; startStream(); }; }
+    const galBtn = modal.querySelector('[data-action="cam-gallery"]');
+    if (galBtn) { galBtn.removeAttribute('data-action'); galBtn.onclick = () => openMediaGrid(cid); }
+    $('#camShutter').onclick = () => {
+        if (!video.videoWidth || !video.videoHeight) return;
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0);
+        canvas.toBlob(blob => {
+            if (!blob || current !== cid || !me) return;
+            const file = new File([blob], 'foto_' + Date.now() + '.jpg', { type: 'image/jpeg' });
+            previewFiles([file], 'image', cid);
+        }, 'image/jpeg', 0.9);
+    };
+    startStream();
+}
+function openMediaGrid(cid) {
+    if (!cid || !me) return;
+    const recent = messages.filter(m => !m.deleted && m.upload_id && m.kind === 'image').slice(-12).reverse();
+    openSheet('media-grid', `${modalTitle('Galeria de fotos')}<div class="stack"><div class="media-picker-grid"><button type="button" class="media-pick-tile media-pick-action" data-pick="camera">${icon('camera')}<span>Câmera</span></button><button type="button" class="media-pick-tile media-pick-action" data-pick="device">${icon('image')}<span>Galeria do aparelho</span></button>${recent.map(m => `<button type="button" class="media-pick-tile" data-pick-id="${esc(m.upload_id)}"><img src="${pathMedia(m.upload_id)}" alt="Foto recente" loading="lazy"></button>`).join('')}</div>${cancel()}</div>`);
+    modal.querySelectorAll('[data-pick]').forEach(b => b.onclick = async () => {
+        if (b.dataset.pick === 'camera') return openCamera();
+        closeModal();
+        const selected = await pick('image/*', true);
+        if (selected.length && current === cid && me) previewFiles(selected.slice(0, 10), 'image', cid);
+    });
+    modal.querySelectorAll('[data-pick-id]').forEach(b => b.onclick = () => go(async () => {
+        const res = await fetch(pathMedia(b.dataset.pickId), { credentials: 'same-origin' });
+        if (!res.ok) throw Error('Não foi possível abrir a foto');
+        const blob = await res.blob(), ext = (blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
+        const file = new File([blob], 'foto.' + ext, { type: blob.type || 'image/jpeg' });
+        if (current === cid && me) previewFiles([file], 'image', cid);
+    }));
 }
 function previewFiles(files,kind,cid) {
     const owner=me.id, urls=files.map(f=>URL.createObjectURL(f)), rotations=files.map(()=>0), controller=new AbortController();
@@ -592,9 +652,10 @@ async function action(a) { if (a.startsWith('auth-')) {
     reply = null;
     return renderReply();
 } if (a === 'attach') {
-    closeEmoji(); openSheet('attach', `${modalTitle('Anexar')}<div class="attachment-grid">${[['image', 'Foto','image'], ['video', 'Vídeo','video'], ['audio', 'Áudio','headphones'], ['file', 'Documento','file']].map(([k, t, symbol]) => button(t, 'attach:' + k, 'soft','',symbol)).join('')}${button('Enquete', 'poll-new', 'soft', '', 'poll')}${cancel()}</div>`);
+    closeEmoji(); openSheet('attach', `${modalTitle('Anexar')}<div class="attachment-grid">${button('Câmera', 'camera', 'soft', '', 'camera')}${[['gallery', 'Galeria','image'], ['video', 'Vídeo','video'], ['audio', 'Áudio','headphones'], ['file', 'Documento','file']].map(([k, t, symbol]) => button(t, 'attach:' + k, 'soft','',symbol)).join('')}${button('Enquete', 'poll-new', 'soft', '', 'poll')}${cancel()}</div>`);
     return;
-} if (a.startsWith('attach:'))
+} if (a === 'camera')
+    return openCamera(); if (a.startsWith('attach:'))
     return attach(a.split(':')[1]); if (a === 'stickers')
     return emojiMenu(); if(a==='stickerpacks')return stickerMenu(); if (a.startsWith('sticker:')) {
     closeEmoji(); closeModal();

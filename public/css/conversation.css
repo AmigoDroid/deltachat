@@ -173,3 +173,18 @@
 .doc-info b {font-size:13.5px;font-weight:600;}
 .doc-info small {font-size:11.5px;color:var(--muted);}
 .doc-dl {color:var(--muted);flex:none;display:grid;place-items:center;}
+
+/* WhatsApp-style Camera Viewfinder & Photo Grid */
+.camera-viewer {display:flex;flex-direction:column;height:100%;gap:10px;}
+.camera-stage {flex:1;min-height:0;display:grid;place-items:center;background:#080c16;border-radius:16px;overflow:hidden;}
+.camera-stage video {width:100%;height:100%;object-fit:cover;}
+.camera-bar {display:flex;align-items:center;justify-content:space-between;padding:8px 18px max(8px,env(safe-area-inset-bottom));}
+.camera-bar .icon,.cam-spacer {width:46px;height:46px;border-radius:50%;background:var(--panel2);color:var(--text);}
+.cam-spacer {visibility:hidden;}
+.cam-shutter {width:70px;height:70px;border-radius:50%;background:#f4f5ff;border:4px solid var(--accent);box-shadow:0 0 0 4px #0004;}
+.cam-shutter:active {transform:scale(0.92);}
+.media-picker-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-height:52dvh;overflow:auto;}
+.media-pick-tile {position:relative;aspect-ratio:1;padding:0;border-radius:12px;overflow:hidden;background:var(--panel2);}
+.media-pick-tile img {width:100%;height:100%;object-fit:cover;display:block;}
+.media-pick-action {display:grid;place-items:center;align-content:center;gap:6px;padding:8px;text-align:center;color:var(--text);font-size:12px;font-weight:600;border:1px dashed var(--line);}
+.media-pick-action .dc-icon {font-size:24px;color:var(--accent);}

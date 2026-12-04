@@ -1,7 +1,10 @@
 const file = document.querySelector('#file');
-export function pick(accept, multiple = false) {
+export function pick(accept, multiple = false, capture = false) {
     return new Promise(resolve => {
-        file.accept = accept; file.multiple = multiple; file.value = '';
+        file.accept = accept; file.multiple = multiple;
+        if (capture) file.setAttribute('capture', typeof capture === 'string' ? capture : 'environment');
+        else file.removeAttribute('capture');
+        file.value = '';
         file.onchange = () => resolve(multiple ? Array.from(file.files) : file.files[0] || null);
         file.oncancel = () => resolve(multiple ? [] : null);
         file.click();
