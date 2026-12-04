@@ -1,0 +1,20 @@
+:root {
+    color-scheme: dark;
+    --bg: #101827;
+    --panel: #172135;
+    --panel2: #202d43;
+    --accent: #a89aff;
+    --text: #f4f5ff;
+    --muted: #a8b4ca;
+    --line: #2a3850;
+    --mine: #383164;
+    --danger: #ff8999;
+    font-family: system-ui,-apple-system,sans-serif;
+    font-size: 15px;
+    --success: #76e1aa;
+    --warning: #e8b96b;
+    --brand-start: #7366ff;
+    --brand-end: #ba8aff;
+    --radius-control: 13px;
+    --motion-fast: 150ms;
+}

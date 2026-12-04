@@ -11,6 +11,13 @@ test('contas, chats, SSE, grupos, mídias, status, chamadas e autorização',asy
  const probe=createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const port=probe.address().port;await new Promise(r=>probe.close(r));const origin=`http://127.0.0.1:${port}`,dir=await mkdtemp(join(tmpdir(),'deltachat-test-'));
  const proc=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,HOST:'127.0.0.1',PORT:String(port),PUBLIC_ORIGIN:origin,DATA_DIR:dir,DEV_EMAIL:'1',STUN_URLS:'stun:turn.example.com:3478',TURN_URLS:'turn:turn.example.com:3478?transport=udp',TURN_SECRET:'test-secret'},stdio:['ignore','pipe','pipe']});let logs='';proc.stdout.on('data',b=>logs+=b);proc.stderr.on('data',b=>logs+=b);const streams=[];t.after(async()=>{for(const s of streams)s.abort();proc.kill();await new Promise(r=>proc.once('close',r));await rm(dir,{recursive:true,force:true})});
  const until=async(fn)=>{for(let i=0;i<100;i++){const v=fn();if(v)return v;await sleep(50)}throw Error('Timeout '+logs)};await until(()=>logs.includes('DeltaChat 127.0.0.1:'));
+ // Public modules must remain available without a session, under the existing CSP.
+ for (const asset of ['/','/app.js','/css/tokens.css','/style.css','/js/utils.js','/js/components.js','/js/media.js','/js/http.js','/js/calls.js','/js/icons.js']) {
+    const response = await fetch(origin+asset);
+    assert.equal(response.status,200,asset);
+    assert.match(response.headers.get('content-security-policy'), /script-src 'self'/);
+    assert.ok((await response.text()).length>0,asset);
+ }
  const req=async(path,{method='GET',cookie='',data,raw,headers={}}={})=>{const r=await fetch(origin+path,{method,headers:{...(cookie?{Cookie:cookie}:{}),...(data!==undefined?{'Content-Type':'application/json'}:{}),...headers},body:raw??(data===undefined?undefined:JSON.stringify(data))});return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]}};
  const post=(path,data,cookie)=>req(path,{method:'POST',data,cookie});
  const register=async username=>{const r=await post('/api/register',{username,name:username,email:username+'@example.com',password:'testpass123'});assert.equal(r.status,201,JSON.stringify(r));assert.equal((await post('/api/login',{login:username,password:'testpass123'})).status,403);const code=await until(()=>new RegExp('DEV CODE '+username+' verify (\\d{6})').exec(logs)?.[1]);const v=await post('/api/verify',{login:username,code});assert.equal(v.status,200);return {...v.body.user,cookie:v.cookie}};

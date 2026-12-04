@@ -5,7 +5,14 @@ import { root, origin } from './config/env.mjs';
 import { json } from './utils/http.mjs';
 import { security } from './middlewares/security.mjs';
 import { route } from './routes/index.mjs';
-const staticFiles = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'], '/logo.svg': ['logo.svg', 'image/svg+xml'] };
+const staticFiles = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'], '/logo.svg': ['logo.svg', 'image/svg+xml'],
+    '/css/tokens.css': ['css/tokens.css', 'text/css; charset=utf-8'],
+    '/js/calls.js': ['js/calls.js', 'text/javascript; charset=utf-8'],
+    '/js/components.js': ['js/components.js', 'text/javascript; charset=utf-8'],
+    '/js/http.js': ['js/http.js', 'text/javascript; charset=utf-8'],
+    '/js/icons.js': ['js/icons.js', 'text/javascript; charset=utf-8'],
+    '/js/media.js': ['js/media.js', 'text/javascript; charset=utf-8'],
+    '/js/utils.js': ['js/utils.js', 'text/javascript; charset=utf-8'] };
 export function createApp() {
     const server = http.createServer(async (req, res) => {
         try {
