@@ -1,0 +1,10 @@
+:root {--dur-fast:120ms;--dur:220ms;--dur-slow:320ms;--ease-out:cubic-bezier(.16,1,.3,1);--ease-in-out:cubic-bezier(.65,0,.35,1);--ease-spring:cubic-bezier(.2,1.3,.4,1);}
+@keyframes screen-in {from{transform:translateX(24px);opacity:.4}to{transform:translateX(0);opacity:1}}
+@keyframes sheet-in {from{transform:translateY(100%);opacity:.5}to{transform:translateY(0);opacity:1}}
+@keyframes pop-in {from{transform:scale(.95);opacity:0}to{transform:scale(1);opacity:1}}
+.layer-page,.layer-viewer {animation:screen-in var(--dur) var(--ease-out)}
+.layer-sheet {animation:sheet-in var(--dur-slow) var(--ease-out)}
+.layer-popover,.layer-confirm {animation:pop-in var(--dur-fast) var(--ease-out)}
+button {transition:transform var(--dur-fast) var(--ease-out);-webkit-tap-highlight-color:transparent;}
+button:active:not(:disabled) {transform:scale(.97);}
+@media(prefers-reduced-motion:reduce){.layer{animation:none!important}button{transition:none;}}

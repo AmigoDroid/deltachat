@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { button } from '../public/js/components.js';
-import { iconFor } from '../public/js/icons.js';
+import { button, avatar, avatarPalette } from '../public/js/components.js';
+import { icon } from '../public/js/icons.js';
 import { request } from '../public/js/http.js';
 import { esc } from '../public/js/utils.js';
 
 test('componentes mantêm rótulos, escape e ícones SVG', () => {
     assert.equal(esc('<script>'), '&lt;script&gt;');
-    assert.match(button('✎', 'new', 'primary fab', 'Nova conversa'), /href="#dc-new"/);
+    assert.match(button('', 'new', 'primary fab', 'Nova conversa', 'new'), /href="#dc-new"/);
     assert.match(button('Nova conversa', 'new', 'soft'), />Nova conversa<\/button>/);
-    assert.match(button('⋮', 'message:abc', 'msgmenu', 'Opções da mensagem'), /dc-more/);
-    assert.equal(iconFor('❤️', 'sticker:1'), '');
-    assert.match(iconFor('■', 'record'), /dc-stop/);
+    assert.match(button('', 'message:abc', 'msgmenu', 'Opções da mensagem', 'more'), /dc-more/);
+    assert.equal(icon('❤️'), '');
+    assert.match(icon('stop'), /dc-stop/);
 });
 
 test('transporte HTTP preserva sessão, corpo e tratamento de 401', async () => {
@@ -52,8 +52,25 @@ test('módulo de chamadas recebe oferta e encerra aviso', async () => {
 
 test('sprite contém todos os ícones utilizados', async () => {
     const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-    for (const [text, action] of [['◉','tab-chats'],['◌','tab-status'],['☎','tab-calls'],['⚙','tab-settings'],['✎','new'],['‹','back'],['▣','videocall'],['⋮','chatmenu'],['＋','attach'],['🎙','record'],['➤','send'],['☺','stickers'],['■','record'],['×','replycancel']]) {
-        const id = /href="#([^"]+)"/.exec(iconFor(text, action))[1];
+    for (const name of ['chat','status','phone','settings','new','back','video','more','attach','mic','send','smile','stop','close','check','check-double','clock','pin','bell-off','trash','copy','forward','reply','star','edit','camera','image','file','headphones','play','pause','lock','search','filter','plus','switch-camera','speaker','mic-off','hang','radio','radio-checked','chevron-right','devices','palette','download','logout','users','user-plus','link','info','flag','poll']) {
+        const id = /href="#([^"]+)"/.exec(icon(name))[1];
         assert.ok(html.includes(`id="${id}"`), id);
     }
+});
+
+import { createRouter } from '../public/ui/router.js';
+import { settingsScreen } from '../public/screens/settings.js';
+test('pilha conserva páginas em ordem e limpa no logout',()=>{
+    const router=createRouter();router.push('contato');router.push('grupo');assert.equal(router.depth,2);assert.equal(router.pop(),'grupo');assert.equal(router.pop(),'contato');router.push('perfil');router.clear();assert.equal(router.depth,0);
+});
+test('configurações e avatar estáveis, sem inserir HTML de usuário',()=>{
+    const u={id:'abc',name:'<img onerror=alert(1)>',username:'qa'};
+    assert.equal(avatarPalette(u),avatarPalette({...u,name:'Outro'}));
+    assert.match(avatar(u),/avatar-\d/);assert.match(settingsScreen(u,true),/&lt;img/);assert.match(settingsScreen(u,false),/data-action="blocks"/);assert.doesNotMatch(settingsScreen(u,false),/data-action="install"/);
+});
+test('camadas substituem diálogos antigos e shell inclui módulos',async()=>{
+    const [app,html,sw,server]=await Promise.all(['../public/app.js','../public/index.html','../public/sw.js','../app.mjs'].map(f=>readFile(new URL(f,import.meta.url),'utf8')));
+    assert.doesNotMatch(app,/showModal\(/);assert.doesNotMatch(html,/<dialog/);assert.match(app,/layers\.back\(\)/);assert.match(app,/location\.hash/);
+    for(const path of ['/ui/router.js','/ui/overlay.js','/ui/snackbar.js','/screens/settings.js','/css/navigation.css','/css/motion.css']){assert.ok(sw.includes(path));assert.ok(server.includes(path));}
+    assert.doesNotMatch(sw,/ui-gallery/);assert.doesNotMatch(server,/ui-gallery/);
 });

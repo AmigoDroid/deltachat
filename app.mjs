@@ -6,6 +6,13 @@ import { json } from './utils/http.mjs';
 import { security } from './middlewares/security.mjs';
 import { route } from './routes/index.mjs';
 const staticFiles = {
+    '/css/navigation.css': ['css/navigation.css', 'text/css; charset=utf-8'],
+    '/css/motion.css': ['css/motion.css', 'text/css; charset=utf-8'],
+    '/ui/router.js': ['ui/router.js', 'text/javascript; charset=utf-8'],
+    '/ui/overlay.js': ['ui/overlay.js', 'text/javascript; charset=utf-8'],
+    '/ui/snackbar.js': ['ui/snackbar.js', 'text/javascript; charset=utf-8'],
+    '/screens/settings.js': ['screens/settings.js', 'text/javascript; charset=utf-8'],
+
     '/css/experience.css': ['css/experience.css', 'text/css; charset=utf-8'],
     '/js/experience.js': ['js/experience.js', 'text/javascript; charset=utf-8'],
     '/wallpaper.svg': ['wallpaper.svg', 'image/svg+xml'],

@@ -3,27 +3,39 @@ import { brand, avatar, button, summary } from './js/components.js';
 import { pick, upload, compressImage } from './js/media.js';
 import { request } from './js/http.js';
 import { call, initCalls, startCall, renderCall, callEvent, acceptCall, finishCall } from './js/calls.js';
-import { iconFor } from './js/icons.js';
+import { icon } from './js/icons.js';
+import { createLayers } from './ui/overlay.js';
+import { createSnackbar } from './ui/snackbar.js';
+import { settingsScreen } from './screens/settings.js';
 import { formatMessage, localGet, localSet, applyTheme, emojiGroups, emojiResults, duration, voiceMarkup, mergePending } from './js/experience.js';
 const pending = new Map(), scrolls = new Map(), typingChats = new Map();
 let unreadBoundary = 0, moreHistory = true, loadingOlder = false, chatQuery = '', statusList = [], storyTimer, mediaCleanup = null;
 const $ = s => document.querySelector(s), app = $('#app'), modal = $('#modal');
 let me, chats = [], current = null, messages = [], receipts = [], tab = 'chats', filter = 'all', search = '', events, reply = null, toastTimer, typingTimer, lastTyping = 0, loadSeq = 0, refreshTimer, refreshMessagesPending = false, readTimer, record = null, delivered = new Map(), online = false;
-const peer = c => c?.users?.find(u => u.id !== me?.id), cavatar = c => avatar(c.kind === 'direct' ? peer(c) : { title: c.title, avatar:c.avatar }), currentChat = () => chats.find(c => c.id === current);
+const peer = c => c?.users?.find(u => u.id !== me?.id), cavatar = c => avatar(c.kind === 'direct' ? peer(c) : { id:c.id, title: c.title, avatar:c.avatar }), currentChat = () => chats.find(c => c.id === current);
 function api(url, method = 'GET', data) { return request(url, method, data, () => { if (me) {
+    closeModal();
     events?.close();
     pending.clear(); scrolls.clear(); me = null;
     window.DeltaNative?.signedOut();
     auth();
 } }); }
-function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.hidden = true, 3300); }
-const go = (fn) => Promise.resolve().then(fn).catch(e => toast(e.message || 'Erro'));
-function showModal(html) { clearTimeout(storyTimer); if (mediaCleanup) { mediaCleanup(); mediaCleanup = null; } modal.classList.remove('context-sheet','viewer'); modal.innerHTML = html; if (!modal.open)
-    modal.showModal(); }
-function closeModal() { clearTimeout(storyTimer); if (mediaCleanup) { mediaCleanup(); mediaCleanup = null; } modal.classList.remove('context-sheet','viewer'); if (modal.open)
-    modal.close(); }
+const toast = createSnackbar($('#toast'));
+const go = fn => Promise.resolve().then(fn).catch(e => toast(e.message || 'Erro'));
+function cleanupLayer() {
+    clearTimeout(storyTimer);
+    if (mediaCleanup) { mediaCleanup(); mediaCleanup = null; }
+}
+const layers = createLayers(modal, app, $('#layerBackdrop'), cleanupLayer);
+let actionAnchor = null;
+const openPage = (key, html) => layers.open('page', key, html);
+const openSheet = (key, html) => layers.open('sheet', key, html);
+const openPopover = (key, html) => layers.open('popover', key, html, actionAnchor);
+const openConfirm = (key, html) => layers.open('confirm', key, html);
+const openViewer = (key, html) => layers.open('viewer', key, html);
+const closeModal = () => layers.closeAll();
 const modalTitle = t => `<h2>${esc(t)}</h2>`;
-const cancel = () => button('Cancelar', 'close', 'soft');
+const cancel = () => '<button type="button" class="soft" data-action="close" data-layer-cancel>Cancelar</button>';
 let serverState = 'checking', healthRunning = false, sessionChecked = false, authTouched = false;
 function renderServerStatus() { const el = $('#serverStatus'); if (!el)
     return; el.dataset.state = serverState; el.textContent = ({ checking: 'Verificando servidor…', online: 'Servidor online', offline: 'Servidor offline / sem conexão' })[serverState]; }
@@ -83,27 +95,27 @@ function auth(mode = 'login', login = '') { const labels = { login: ['Entrar', '
 finally {
     b.disabled = false;
 } }); }; }
-function shell() { app.className = current ? 'chatopen' : ''; app.innerHTML = `<aside class="sidebar"><header class="top">${brand()}${button('⋮', 'topmenu', 'icon', 'Menu')}</header><div id="connection" class="connection"></div><div id="sidebarControls"></div><div id="items" class="items"></div><div id="fab"></div><nav class="nav">${[['chats', '◉', 'Conversas'], ['status', '◌', 'Status'], ['calls', '☎', 'Chamadas'], ['settings', '⚙', 'Perfil']].map(([t, i, l]) => `<button data-action="tab-${t}" class="${tab === t ? 'active' : ''}"><span>${iconFor(i, 'tab-' + t) || i}</span>${l}</button>`).join('')}</nav></aside><main class="chat" id="chat"></main>`; renderConnection(); renderSidebar(); renderChat(); }
+function shell() { app.className = current ? 'chatopen' : ''; app.innerHTML = `<aside class="sidebar"><header class="top">${brand()}${button('', 'topmenu', 'icon', 'Menu', 'more')}</header><div id="connection" class="connection"></div><div id="sidebarControls"></div><div id="items" class="items"></div><div id="fab"></div><nav class="nav">${[['chats', 'chat', 'Conversas'], ['status', 'status', 'Status'], ['calls', 'phone', 'Chamadas'], ['settings', 'settings', 'Configurações']].map(([t, i, l]) => `<button data-action="tab-${t}" class="${tab === t ? 'active' : ''}"><span>${icon(i)}</span>${l}</button>`).join('')}</nav></aside><main class="chat" id="chat"></main>`; renderConnection(); renderSidebar(); renderChat(); }
 function renderConnection() { const c = $('#connection'); if (c)
     c.textContent = online ? '' : 'Reconectando…'; }
-function chatRow(c) { return `<button class="row ${c.id === current ? 'selected' : ''}" data-action="open:${c.id}">${cavatar(c)}<div class="rowbody"><div class="rowtitle"><span class="ellipsis">${c.pinned ? '◆ ' : ''}${esc(c.title)}</span><small>${c.last ? time(c.last.created) : ''}</small></div><div class="rowmeta"><small class="ellipsis">${typingChats.has(c.id) ? 'Digitando…' : ''}${!typingChats.has(c.id) ? `${c.last?.sender === me.id ? 'Você: ' : ''}${esc(summary(c.last))}` : ''}</small>${c.muted ? '<span aria-label="Silenciada">🔕</span>' : ''}${c.unread ? `<span class="unread">${c.unread}</span>` : ''}</div></div></button>`; }
+function chatRow(c) { return `<button class="row ${c.id === current ? 'selected' : ''}" data-action="open:${c.id}">${cavatar(c)}<div class="rowbody"><div class="rowtitle"><span class="ellipsis">${c.pinned ? icon('pin') : ''}${esc(c.title)}</span><small>${c.last ? time(c.last.created) : ''}</small></div><div class="rowmeta"><small class="ellipsis">${typingChats.has(c.id) ? 'Digitando…' : ''}${!typingChats.has(c.id) ? `${c.last?.sender === me.id ? 'Você: ' : ''}${esc(summary(c.last))}` : ''}</small>${c.muted ? `<span aria-label="Silenciada">${icon('bell-off')}</span>` : ''}${c.unread ? `<span class="unread">${c.unread}</span>` : ''}</div></div></button>`; }
 function renderSidebar() { const controls = $('#sidebarControls'), items = $('#items'), fab = $('#fab'); if (!items)
     return; document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.action === 'tab-' + tab)); fab.innerHTML = ''; if (tab === 'chats') {
     if (!$('#search')) {
-        controls.innerHTML = `<input id="search" class="search" placeholder="Pesquisar conversas" value="${esc(search)}"><div class="filters">${[['all', 'Todas'], ['unread', 'Não lidas'], ['groups', 'Grupos'], ['archived', 'Arquivadas']].map(([k, v]) => button(v, 'filter-' + k, 'chip ' + (filter === k ? 'active' : ''))).join('')}</div>${button('Buscar mensagens','global-search','soft')}`;
+        controls.innerHTML = `<input id="search" class="search" placeholder="Pesquisar conversas" value="${esc(search)}"><div class="filters">${[['all', 'Todas'], ['unread', 'Não lidas'], ['groups', 'Grupos'], ['archived', 'Arquivadas']].map(([k, v]) => button(v, 'filter-' + k, 'chip ' + (filter === k ? 'active' : ''))).join('')}</div>${button('Buscar mensagens', 'global-search', 'soft', '', 'search')}`;
         $('#search').oninput = e => { search = e.target.value; renderChatList(); };
     }
     document.querySelectorAll('.filters button').forEach(b => b.classList.toggle('active', b.dataset.action === 'filter-' + filter));
     renderChatList();
-    fab.innerHTML = button('✎', 'new', 'primary fab', 'Nova conversa');
+    fab.innerHTML = button('', 'new', 'primary fab', 'Nova conversa', 'new');
     return;
 } controls.innerHTML = ''; if (tab === 'settings') {
-    items.innerHTML = `<div class="profilehead">${avatar(me)}<h2>${esc(me.name)}</h2><p class="muted">@${esc(me.username)}</p><p>${esc(me.bio || 'Disponível no DeltaChat')}</p></div><div class="section">${button('Editar perfil', 'profile', 'soft')}${button('Aparência', 'appearance', 'soft')}${!window.DeltaNative ? button('Instalar app', 'install', 'soft') : ''}${button('Mensagens favoritas', 'stars', 'soft')}${button('Aparelhos conectados','sessions','soft')}${button('Meus contatos','contacts','soft')}${button('Contatos bloqueados', 'blocks', 'soft')}${button('Sair da conta', 'logout', 'soft danger')}</div>`;
+    items.innerHTML = settingsScreen(me, !window.DeltaNative);
     return;
 } if (tab === 'calls') {
     items.innerHTML = '<div class="section"><h2>Chamadas</h2><small>Histórico de áudio e vídeo</small></div><div id="tabdata"></div>';
     go(async () => { const list = await api('/calls'), d = $('#tabdata'); if (tab !== 'calls' || !d)
-        return; d.innerHTML = list.map(c => `<button class="row" data-action="callagain:${c.caller === me.id ? c.callee : c.caller}:${c.kind}">${avatar({ name: c.caller === me.id ? c.callee_name : c.caller_name })}<div class="rowbody"><div class="rowtitle">${esc(c.caller === me.id ? c.callee_name : c.caller_name)} ${c.kind === 'video' ? '▣' : '☎'}</div><small>${day(c.created)} ${time(c.created)} · ${esc(({ missed: 'Perdida', declined: 'Recusada', cancelled: 'Cancelada', ended: 'Encerrada', ringing: 'Chamando', accepted: 'Em chamada' })[c.state] || c.state)}</small></div></button>`).join('') || '<div class="empty">Nenhuma chamada ainda.</div>'; });
+        return; d.innerHTML = list.map(c => `<button class="row" data-action="callagain:${c.caller === me.id ? c.callee : c.caller}:${c.kind}">${avatar({ name: c.caller === me.id ? c.callee_name : c.caller_name })}<div class="rowbody"><div class="rowtitle">${esc(c.caller === me.id ? c.callee_name : c.caller_name)} ${icon(c.kind === 'video' ? 'video' : 'phone')}</div><small>${day(c.created)} ${time(c.created)} · ${esc(({ missed: 'Perdida', declined: 'Recusada', cancelled: 'Cancelada', ended: 'Encerrada', ringing: 'Chamando', accepted: 'Em chamada' })[c.state] || c.state)}</small></div></button>`).join('') || '<div class="empty">Nenhuma chamada ainda.</div>'; });
     return;
 } items.innerHTML = '<div class="section"><h2>Atualizações</h2><small>Status que desaparecem em 24 horas.</small><button class="primary" data-action="newstatus">＋ Meu status</button><div id="tabdata"></div></div>'; go(async () => { const list = await api('/status'), d = $('#tabdata'); if (tab !== 'status' || !d)
     return; statusList=list; d.innerHTML = list.map((s,i) => `<article class="statuscard"><button class="story-open" data-action="story:${i}">Ver status</button><div class="rowtitle">${esc(s.name)} <small>${time(s.created)}</small></div>${s.upload_id ? (s.mime?.startsWith('video/') ? `<video controls playsinline src="${pathMedia(s.upload_id)}"></video>` : `<img src="${pathMedia(s.upload_id)}" alt="Status">`) : ''}<p>${esc(s.body)}</p>${s.owner === me.id ? button('Apagar', 'statusdelete:' + s.id, 'soft danger') : ''}</article>`).join('') || '<p class="muted">Nenhum status por enquanto.</p>'; }); }
@@ -113,7 +125,7 @@ function renderChat() { const el = $('#chat'), c = currentChat(); if (!el)
     return; if (!c) {
     el.innerHTML = `<div class="empty"><div><img src="/logo.svg" alt=""><h2>DeltaChat</h2><p>Selecione uma conversa para começar.</p></div></div>`;
     return;
-} const p = peer(c); el.innerHTML = `<header class="chathead">${button('‹', 'back', 'icon back', 'Voltar')}${cavatar(c)}<div class="rowbody" data-action="chatinfo"><div class="ellipsis"><b>${esc(c.title)}</b></div><small id="presence" class="${p?.online ? 'online' : ''}">${esc(c.kind === 'group' ? `${c.users.length} participantes` : p?.online ? 'online' : p?.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline')}</small></div>${c.kind === 'direct' ? button('☎', 'voicecall', 'icon', 'Chamada de áudio') + button('▣', 'videocall', 'icon', 'Chamada de vídeo') : ''}${button('⋮', 'chatmenu', 'icon', 'Menu da conversa')}</header><div id="pinnedBanner" class="pinned-banner" hidden></div><div id="chatSearch" class="chat-search" hidden><input id="messageSearch" placeholder="Buscar no histórico carregado" aria-label="Buscar mensagens"><button data-action="searchclose">Fechar</button></div><div id="messages" class="messagearea"></div><button id="jumpLatest" class="jump-latest" data-action="latest" hidden aria-label="Última mensagem">↓</button><div id="replybar" class="replybar" hidden></div><div class="compose">${button('☺', 'stickers', 'icon', 'Figurinhas e emojis')}${button('＋', 'attach', 'icon', 'Anexar arquivo')}<textarea id="draft" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>${button('🎙', 'record', 'primary', 'Gravar áudio')}${button('➤', 'send', 'primary', 'Enviar')}</div>`; $('#draft').value = localGet('draft:'+me.id+':'+current,''); $('#draft').oninput = e => { localSet('draft:'+me.id+':'+current,e.target.value); updateComposer(); const d = e.target; d.style.height = 'auto'; d.style.height = Math.min(d.scrollHeight, 110) + 'px'; if (Date.now() - lastTyping > 2500) {
+} const p = peer(c); el.innerHTML = `<header class="chathead">${button('', 'back', 'icon back', 'Voltar', 'back')}${cavatar(c)}<div class="rowbody" data-action="chatinfo"><div class="ellipsis"><b>${esc(c.title)}</b></div><small id="presence" class="${p?.online ? 'online' : ''}">${esc(c.kind === 'group' ? `${c.users.length} participantes` : p?.online ? 'online' : p?.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline')}</small></div>${c.kind === 'direct' ? button('', 'voicecall', 'icon', 'Chamada de áudio', 'phone') + button('', 'videocall', 'icon', 'Chamada de vídeo', 'video') : ''}${button('', 'chatmenu', 'icon', 'Menu da conversa', 'more')}</header><div id="pinnedBanner" class="pinned-banner" hidden></div><div id="chatSearch" class="chat-search" hidden><input id="messageSearch" placeholder="Buscar no histórico carregado" aria-label="Buscar mensagens"><button data-action="searchclose">Fechar</button></div><div id="messages" class="messagearea"></div><button id="jumpLatest" class="jump-latest" data-action="latest" hidden aria-label="Última mensagem">↓</button><div id="replybar" class="replybar" hidden></div><div class="compose">${button('', 'stickers', 'icon', 'Figurinhas e emojis', 'smile')}${button('', 'attach', 'icon', 'Anexar arquivo', 'attach')}<textarea id="draft" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>${button('', 'record', 'primary', 'Gravar áudio', 'mic')}${button('', 'send', 'primary', 'Enviar', 'send')}</div>`; $('#draft').value = localGet('draft:'+me.id+':'+current,''); $('#draft').oninput = e => { localSet('draft:'+me.id+':'+current,e.target.value); updateComposer(); const d = e.target; d.style.height = 'auto'; d.style.height = Math.min(d.scrollHeight, 110) + 'px'; if (Date.now() - lastTyping > 2500) {
     lastTyping = Date.now();
     go(() => api('/chats/' + current + '/typing', 'POST', {}));
 } }; $('#draft').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) {
@@ -122,7 +134,7 @@ function renderChat() { const el = $('#chat'), c = currentChat(); if (!el)
 } }; $('#messageSearch').oninput = e => { chatQuery=e.target.value; renderMessages(); }; $('#messages').onscroll = () => { const m=$('#messages'); if (!m) return; scrolls.set(current,m.scrollTop); $('#jumpLatest').hidden=m.scrollHeight-m.scrollTop-m.clientHeight<120; if(m.scrollHeight>m.clientHeight+20 && m.scrollTop<35 && moreHistory && messages.length && !loadingOlder && !chatQuery) go(()=>fetchMessages(false,true)); }; updateComposer(); renderMessages(true); renderReply(); renderProductChat(); }
 function updateComposer() { const d=$('#draft'); if(!d)return; const send=$('[data-action="send"]'), mic=$('[data-action="record"]'); if(send) send.hidden=!!record||!d.value.trim(); if(mic) mic.hidden=!!d.value.trim()&&!record; }
 function renderReply() { const el = $('#replybar'); if (!el)
-    return; el.hidden = !reply; el.innerHTML = reply ? `<div class="ellipsis">Respondendo: ${esc(summary(reply))}</div>${button('×', 'replycancel', 'icon', 'Cancelar resposta')}` : ''; }
+    return; el.hidden = !reply; el.innerHTML = reply ? `<div class="ellipsis">Respondendo: ${esc(summary(reply))}</div>${button('', 'replycancel', 'icon', 'Cancelar resposta', 'close')}` : ''; }
 function renderMessages(bottom = false) { const el = $('#messages'); if (!el)
     return; const playing=[...el.querySelectorAll('.voice audio')].filter(a=>!a.paused).map(a=>({a,id:a.closest('[data-message]').dataset.message,t:a.currentTime,rate:a.playbackRate})); const oldHeight = el.scrollHeight, oldTop = el.scrollTop, near = oldHeight - oldTop - el.clientHeight < 100; let prev = '', unreadShown=false; const c = currentChat(); const visible = mergePending(messages,[...pending.values()].filter(m=>m.chat_id===current)).filter(m=>!chatQuery||String(m.body||'').toLowerCase().includes(chatQuery.toLowerCase())); el.innerHTML = (moreHistory && messages.length >= 50 ? button('Carregar anteriores', 'older', 'soft') : '') + visible.map(m => { const d = day(m.created), date = d !== prev ? `<div class="day">${d}</div>` : ''; prev = d; const unread = !unreadShown && unreadBoundary && m.seq>unreadBoundary && m.sender!==me.id && !m.pending ? (unreadShown=true,'<div class="unread-divider">Mensagens não lidas</div>') : ''; const mine = m.sender === me.id, others = receipts.filter(r => r.user_id !== me.id && m.seq>(r.joined_seq||0)), seen = others.length && others.every(r => r.read_seq >= m.seq), got = others.length && others.every(r => r.delivered_seq >= m.seq), quoted = messages.find(x => x.id === m.reply_to); let content = ''; if (m.deleted)
     content = '<p class="muted">Mensagem apagada</p>';
@@ -132,18 +144,18 @@ else {
         if (m.kind === 'image' || m.kind === 'sticker')
             content = `<img data-action="viewmedia:${m.id}" class="media ${m.kind === 'sticker' ? 'stickerimg' : ''}" src="${src}" alt="${m.kind === 'sticker' ? 'Figurinha' : 'Foto'}" loading="lazy">`;
         else if (m.kind === 'video')
-            content = `<button class="video-preview" data-action="viewmedia:${m.id}" aria-label="Abrir vídeo"><video muted playsinline preload="metadata" src="${src}"></video><span>▶</span></button>`;
+            content = `<button class="video-preview" data-action="viewmedia:${m.id}" aria-label="Abrir vídeo"><video muted playsinline preload="metadata" src="${src}"></video><span>${icon('play')}</span></button>`;
         else if (m.kind === 'audio')
             content = voiceMarkup(src,m.id);
         else
-            content = `<a href="${src}" download="${esc(m.file_name || 'arquivo')}">▤ ${esc(m.file_name || 'Documento')}</a>`;
+            content = `<a href="${src}" download="${esc(m.file_name || 'arquivo')}">${icon('file')} ${esc(m.file_name || 'Documento')}</a>`;
     }
     if (m.kind === 'poll' && m.poll) {
         const total=m.poll.options.reduce((n,o)=>n+o.votes,0);
-        content += `<div class="poll"><b>${esc(m.body)}</b><small>Escolha uma opção</small>${m.poll.options.map(o=>`<button type="button" class="poll-option ${m.poll.selected===o.idx?'selected':''}" data-action="vote:${m.id}:${o.idx}"><span>${m.poll.selected===o.idx?'●':'○'} ${esc(o.label)}</span><small>${o.votes} voto(s)</small><progress max="${total||1}" value="${o.votes}"></progress></button>`).join('')}<small>${total} voto(s)</small></div>`;
+        content += `<div class="poll"><b>${esc(m.body)}</b><small>Escolha uma opção</small>${m.poll.options.map(o=>`<button type="button" class="poll-option ${m.poll.selected===o.idx?'selected':''}" data-action="vote:${m.id}:${o.idx}"><span>${icon(m.poll.selected===o.idx?'radio-checked':'radio')} ${esc(o.label)}</span><small>${o.votes} voto(s)</small><progress max="${total||1}" value="${o.votes}"></progress></button>`).join('')}<small>${total} voto(s)</small></div>`;
     } else if (m.body)
         content += `<p class="${m.kind === 'sticker' && !m.upload_id ? 'sticker' : ''}">${formatMessage(m.body)}</p>`;
-} return `${date}${unread}<article class="bubble ${mine ? 'mine' : ''}" data-message="${m.id}">${c?.kind === 'group' && !mine ? `<div class="sender">${esc(m.sender_name)}</div>` : ''}${m.reply_to && !m.deleted ? `<button class="replyquote" data-action="quote:${m.reply_to}">${esc(quoted ? summary(quoted) : 'Mensagem anterior')}</button>` : ''}${content}<div class="meta">${m.starred ? '★ ' : ''}${m.edited ? 'editada · ' : ''}${time(m.created)} ${m.pending ? (m.failed ? button('Falhou · reenviar','retry:'+m.id,'retry') : '<span aria-label="Enviando">◷</span>') : mine ? `<span class="ticks ${seen ? 'read' : ''}">${seen || got ? '✓✓' : '✓'}</span>` : ''}${!m.pending ? button('⋮', 'message:' + m.id, 'msgmenu', 'Opções da mensagem') : ''}</div>${m.reactions?.length ? `<div class="reaction">${m.reactions.map(r => esc(r.emoji)).join(' ')}</div>` : ''}</article>`; }).join(''); if (bottom || near)
+} return `${date}${unread}<article class="bubble ${mine ? 'mine' : ''}" data-message="${m.id}">${c?.kind === 'group' && !mine ? `<div class="sender">${esc(m.sender_name)}</div>` : ''}${m.reply_to && !m.deleted ? `<button class="replyquote" data-action="quote:${m.reply_to}">${esc(quoted ? summary(quoted) : 'Mensagem anterior')}</button>` : ''}${content}<div class="meta">${m.starred ? icon('star') : ''}${m.edited ? 'editada · ' : ''}${time(m.created)} ${m.pending ? (m.failed ? button('Falhou · reenviar','retry:'+m.id,'retry') : `<span aria-label="Enviando">${icon('clock')}</span>`) : mine ? `<span class="ticks ${seen ? 'read' : ''}">${icon(seen || got ? 'check-double' : 'check')}</span>` : ''}${!m.pending ? button('', 'message:' + m.id, 'msgmenu', 'Opções da mensagem', 'more') : ''}</div>${m.reactions?.length ? `<div class="reaction">${m.reactions.map(r => esc(r.emoji)).join(' ')}</div>` : ''}</article>`; }).join(''); if (bottom || near)
     el.scrollTop = el.scrollHeight;
 else
     el.scrollTop = oldTop; bindVoice(el); for(const p of playing){const a=el.querySelector(`[data-message="${p.id}"] .voice audio`);if(a&&a.src===p.a.src){p.a.pause();a.playbackRate=p.rate;a.currentTime=p.t;a.play().catch(()=>{});}} }
@@ -155,6 +167,7 @@ async function refreshChats() { chats = await api('/chats'); if (current && !cur
 } renderSidebar(); renderProductChat(); const p = currentChat()?.kind==='direct' ? peer(currentChat()) : null, presence = $('#presence'); if (presence && p && presence.dataset.typing !== '1') {
     presence.textContent = p.online ? 'online' : p.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline';
     presence.classList.toggle('online', p.online);
+    if(currentChat()?.disappearing_seconds)presence.insertAdjacentHTML('beforeend',` ${icon('clock')}`);
 } for (const c of chats)
     if (c.last && c.last.seq > (delivered.get(c.id) || 0)) {
         delivered.set(c.id, c.last.seq);
@@ -175,7 +188,7 @@ else {
             continue;
         const eligible=others.filter(x=>m.seq>(x.joined_seq||0));
         const seen = eligible.length && eligible.every(x => x.read_seq >= m.seq), got = eligible.length && eligible.every(x => x.delivered_seq >= m.seq);
-        tick.textContent = seen || got ? '✓✓' : '✓';
+        tick.innerHTML = icon(seen || got ? 'check-double' : 'check');
         tick.classList.toggle('read', !!seen);
     }
 } ; if (older && el)
@@ -187,7 +200,7 @@ else {
             go(() => api('/chats/' + cid + '/read', 'POST', { seq })); }, 250);
     }
 } }
-async function openChat(id) { if(record||startingRecord) throw Error('Finalize a gravação antes de trocar de conversa'); const savedScroll=scrolls.get(id); current = id; chatQuery=''; moreHistory=true; unreadBoundary=currentChat()?.unread ? currentChat().read_seq || -1 : 0; messages = []; receipts = []; reply = null; tab = 'chats'; if (!currentChat())
+async function openChat(id) { if(record||startingRecord) throw Error('Finalize a gravação antes de trocar de conversa'); closeModal(); const savedScroll=scrolls.get(id); current = id; chatQuery=''; moreHistory=true; unreadBoundary=currentChat()?.unread ? currentChat().read_seq || -1 : 0; messages = []; receipts = []; reply = null; tab = 'chats'; if (!currentChat())
     await refreshChats(); shell(); await fetchMessages(true); if(savedScroll!==undefined&&$('#messages')) $('#messages').scrollTop=savedScroll; }
 function scheduleRefresh(msg = false) { refreshMessagesPending ||= msg; clearTimeout(refreshTimer); refreshTimer = setTimeout(() => go(async () => { const fetch = refreshMessagesPending; refreshMessagesPending = false; await refreshChats(); if (current && fetch)
     await fetchMessages(); }), 110); }
@@ -240,7 +253,7 @@ async function attach(kind) {
 }
 function previewFiles(files,kind,cid) {
     const owner=me.id, urls=files.map(f=>URL.createObjectURL(f)), rotations=files.map(()=>0), controller=new AbortController();
-    showModal(`${modalTitle('Prévia do envio')}<div class="stack"><div class="media-previews">${files.map((f,i)=>`<div>${f.type.startsWith('image/')?`<img src="${urls[i]}" alt="Prévia ${i+1}">`:f.type.startsWith('video/')?`<video src="${urls[i]}" controls playsinline></video>`:`<p>${esc(f.name)}</p>`}${f.type.startsWith('image/')?`<button data-rotate="${i}" class="soft">Girar</button>`:''}</div>`).join('')}</div><textarea id="caption" placeholder="Legenda" maxlength="8000"></textarea>${kind==='image'||kind==='video'?'<label><input id="asDocument" type="checkbox"> Enviar como documento (original)</label>':''}<progress id="uploadProgress" max="1" value="0" hidden></progress><button id="submitMedia" class="primary">Enviar ${files.length} arquivo(s)</button><button id="cancelMedia" class="soft">Cancelar</button></div>`);
+    openPage('media-preview', `${modalTitle('Prévia do envio')}<div class="stack"><div class="media-previews">${files.map((f,i)=>`<div>${f.type.startsWith('image/')?`<img src="${urls[i]}" alt="Prévia ${i+1}">`:f.type.startsWith('video/')?`<video src="${urls[i]}" controls playsinline></video>`:`<p>${esc(f.name)}</p>`}${f.type.startsWith('image/')?`<button data-rotate="${i}" class="soft">Girar</button>`:''}</div>`).join('')}</div><textarea id="caption" placeholder="Legenda" maxlength="8000"></textarea>${kind==='image'||kind==='video'?'<label><input id="asDocument" type="checkbox"> Enviar como documento (original)</label>':''}<progress id="uploadProgress" max="1" value="0" hidden></progress><button id="submitMedia" class="primary">Enviar ${files.length} arquivo(s)</button><button id="cancelMedia" class="soft">Cancelar</button></div>`);
     mediaCleanup=()=>{controller.abort(); urls.forEach(u=>URL.revokeObjectURL(u));};
     modal.querySelectorAll('[data-rotate]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.rotate);rotations[i]=(rotations[i]+90)%360;b.previousElementSibling.style.transform=`rotate(${rotations[i]}deg)`;});
     $('#cancelMedia').onclick=closeModal;
@@ -263,18 +276,18 @@ async function toggleRecord() {
     const clock=()=>{const b=$('#recordTime');if(b)b.textContent=duration((Date.now()-state.start)/1000);};
     const limit=setTimeout(()=>{if(rec.state==='recording')rec.stop();},300000), tick=setInterval(clock,250);
     rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-    rec.onstop=()=>{clearTimeout(limit);clearInterval(tick);stream.getTracks().forEach(t=>t.stop());record=null;$('#recordBar')?.remove();const b=$('[data-action="record"]');if(b)b.innerHTML=iconFor('🎙','record');updateComposer();
+    rec.onstop=()=>{clearTimeout(limit);clearInterval(tick);stream.getTracks().forEach(t=>t.stop());record=null;$('#recordBar')?.remove();const b=$('[data-action="record"]');if(b)b.innerHTML=icon('mic');updateComposer();
         if(state.cancelled||current!==cid||me?.id!==owner||!chunks.length)return;
         const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'}), f=new File([blob],'audio.'+(blob.type.includes('mp4')?'m4a':'webm'),{type:blob.type.split(';')[0]});
-        const url=URL.createObjectURL(f);showModal(`${modalTitle('Ouvir gravação')}<div class="stack"><audio controls src="${url}"></audio><button id="sendVoice" class="primary">Enviar áudio</button>${cancel()}</div>`);mediaCleanup=()=>URL.revokeObjectURL(url);
+        const url=URL.createObjectURL(f);openSheet('voice-preview', `${modalTitle('Ouvir gravação')}<div class="stack"><audio controls src="${url}"></audio><button id="sendVoice" class="primary">Enviar áudio</button>${cancel()}</div>`);mediaCleanup=()=>URL.revokeObjectURL(url);
         $('#sendVoice').onclick=()=>go(async()=>{const b=$('#sendVoice');b.disabled=true;try{const u=await upload(f);if(current===cid&&me?.id===owner&&b.isConnected){closeModal();await send('audio','',u.id);}}finally{if(b.isConnected)b.disabled=false;}});
     };
     rec.onerror=()=>{state.cancelled=true;if(rec.state!=='inactive')rec.stop();toast('Falha na gravação');};
-    rec.start();const b=$('[data-action="record"]');if(b)b.innerHTML=iconFor('■','record');
+    rec.start();const b=$('[data-action="record"]');if(b)b.innerHTML=icon('stop');
     $('.compose').insertAdjacentHTML('beforebegin','<div class="recordbar" id="recordBar"><b>● <span id="recordTime">0:00</span></b><span id="recordHint">Deslize para cancelar</span><button data-action="recordcancel">Cancelar</button><button data-action="record">Parar</button></div>');
     updateComposer();clock();if(micGesture?.ended&&!micGesture.locked){state.cancelled=micGesture.cancelled;rec.stop();}
 }
-function newChat(group = false) { showModal(`${modalTitle(group ? 'Novo grupo' : 'Nova conversa')}<div class="stack">${group ? '<input id="gtitle" placeholder="Nome do grupo" maxlength="80"><div id="chosen"></div>' : ''}<input id="finduser" placeholder="Pesquisar nome ou @usuário"><div id="results"></div>${group ? button('Criar grupo', 'creategroup', 'primary') : button('Novo grupo', 'newgroup', 'soft')}${cancel()}</div>`); let timer, chosen = new Map(); const chosenEl = $('#chosen'); function renderChosen() { if (chosenEl)
+function newChat(group = false) { openPage(group ? 'new-group' : 'new-chat', `${modalTitle(group ? 'Novo grupo' : 'Nova conversa')}<div class="stack">${group ? '<input id="gtitle" placeholder="Nome do grupo" maxlength="80"><div id="chosen"></div>' : ''}<input id="finduser" placeholder="Pesquisar nome ou @usuário"><div id="results"></div>${group ? button('Criar grupo', 'creategroup', 'primary') : button('Novo grupo', 'newgroup', 'soft', '', 'users')}${cancel()}</div>`); let timer, chosen = new Map(); const chosenEl = $('#chosen'); function renderChosen() { if (chosenEl)
     chosenEl.textContent = [...chosen.values()].map(u => u.name).join(', '); } $('#finduser').oninput = e => { clearTimeout(timer); const q = e.target.value.trim().replace(/^@/, ''); timer = setTimeout(() => go(async () => { const list = await api('/users?q=' + encodeURIComponent(q)); const el = $('#results'); if (!el)
     return; el.innerHTML = list.map(u => `<button class="row" data-user="${u.id}">${avatar(u, true)}<div class="rowbody"><b>${esc(u.name)}</b><br><small>@${esc(u.username)}</small></div>${chosen.has(u.id) ? '✓' : ''}</button>`).join('') || '<p class="muted">Nenhum resultado</p>'; el.querySelectorAll('[data-user]').forEach(b => b.onclick = () => go(async () => { const u = list.find(x => x.id === b.dataset.user); if (group) {
     if (chosen.has(u.id))
@@ -292,16 +305,16 @@ else {
 } })); }), 300); }; if (group)
     $('[data-action="creategroup"]').onclick = () => go(async () => { const r = await api('/chats', 'POST', { kind: 'group', title: $('#gtitle').value, users: [...chosen.keys()] }); closeModal(); await refreshChats(); await openChat(r.id); }); }
 function messageMenu(id) { const m = messages.find(x => x.id === id); if (!m)
-    return; showModal(`${modalTitle('Mensagem')}<div class="quick-reactions">${['❤️','👍','😂','😮','😢','🙏'].map((e,i)=>button(e,'setreact:'+id+':'+i,'soft')).join('')}</div><div class="menu">${button('Responder', 'reply:' + id, 'soft')}${button('Reagir', 'react:' + id, 'soft')}${button(m.starred ? 'Remover dos favoritos' : 'Favoritar', 'star:' + id, 'soft')}${!m.deleted && m.kind!=='poll' ? button('Encaminhar', 'forward:' + id, 'soft') : ''}${button('Apagar para mim','hide:'+id,'soft danger')}${m.sender===me.id&&!m.deleted?button('Informações de entrega','msg-receipts:'+id,'soft'):''}${m.sender!==me.id&&!m.deleted?button('Denunciar mensagem','reportmsg:'+id,'soft danger'):''}${!m.deleted && (currentChat()?.kind==='direct'||currentChat()?.role==='admin') ? button(currentChat()?.pinned_message===id?'Desafixar mensagem':'Fixar mensagem','pinmsg:'+id,'soft') : ''}${m.sender === me.id && !m.deleted ? (m.kind === 'text' ? button('Editar', 'edit:' + id, 'soft') : '') + button('Apagar para todos', 'delete:' + id, 'soft danger') : ''}${cancel()}</div>`); modal.classList.add('context-sheet'); }
-function profile() { showModal(`${modalTitle('Editar perfil')}<form id="profileform" class="stack"><input name="name" value="${esc(me.name)}" required maxlength="60" placeholder="Nome"><textarea name="bio" maxlength="160" placeholder="Recado">${esc(me.bio)}</textarea><button type="button" class="soft" id="avatarbtn">Alterar foto</button><button class="primary">Salvar</button>${cancel()}</form>`); let av; $('#avatarbtn').onclick = () => go(async () => { const f = await pick('image/*'); if (f) {
+    return; openSheet('message-actions', `${modalTitle('Mensagem')}<div class="quick-reactions">${['❤️','👍','😂','😮','😢','🙏'].map((e,i)=>button(e,'setreact:'+id+':'+i,'soft')).join('')}</div><div class="menu">${button('Responder', 'reply:' + id, 'soft', '', 'reply')}${button('Reagir', 'react:' + id, 'soft', '', 'smile')}${button(m.starred ? 'Remover dos favoritos' : 'Favoritar', 'star:' + id, 'soft')}${!m.deleted && m.kind!=='poll' ? button('Encaminhar', 'forward:' + id, 'soft', '', 'forward') : ''}${button('Apagar para mim', 'hide:'+id, 'soft danger', '', 'trash')}${m.sender===me.id&&!m.deleted?button('Informações de entrega', 'msg-receipts:'+id, 'soft', '', 'check-double'):''}${m.sender!==me.id&&!m.deleted?button('Denunciar mensagem', 'reportmsg:'+id, 'soft danger', '', 'flag'):''}${!m.deleted && (currentChat()?.kind==='direct'||currentChat()?.role==='admin') ? button(currentChat()?.pinned_message===id?'Desafixar mensagem':'Fixar mensagem','pinmsg:'+id,'soft') : ''}${m.sender === me.id && !m.deleted ? (m.kind === 'text' ? button('Editar', 'edit:' + id, 'soft', '', 'edit') : '') + button('Apagar para todos', 'delete:' + id, 'soft danger', '', 'trash') : ''}${cancel()}</div>`); }
+function profile() { openPage('profile', `${modalTitle('Editar perfil')}<form id="profileform" class="stack"><input name="name" value="${esc(me.name)}" required maxlength="60" placeholder="Nome"><textarea name="bio" maxlength="160" placeholder="Recado">${esc(me.bio)}</textarea><button type="button" class="soft" id="avatarbtn">Alterar foto</button><button class="primary">Salvar</button>${cancel()}</form>`); let av; $('#avatarbtn').onclick = () => go(async () => { const f = await pick('image/*'); if (f) {
     av = (await upload(f)).id;
     toast('Foto selecionada');
 } }); $('#profileform').onsubmit = e => { e.preventDefault(); go(async () => { const b = Object.fromEntries(new FormData(e.target)); if (av)
     b.avatar = av; me = (await api('/me', 'PATCH', b)).user; closeModal(); renderSidebar(); }); }; }
 async function chatInfo() { const c = currentChat(); if (!c)
     return; const p = peer(c), isBlocked = c.kind === 'direct' && (await api('/blocks')).some(u => u.id === p.id); if (!me || currentChat()?.id !== c.id)
-    return; showModal(`${modalTitle(c.title)}<div class="stack">${cavatar(c)}${c.kind === 'direct' ? `<p>@${esc(p.username)}</p><p>${esc(p.bio)}</p>${button(isBlocked ? 'Desbloquear contato' : 'Bloquear contato', (isBlocked ? 'unblock:' : 'block:') + p.id, isBlocked ? 'soft' : 'soft danger')}${!isBlocked?button('Salvar contato','save-contact:'+p.id,'soft'):''}${button('Denunciar contato','reportuser:'+p.id,'soft danger')}` : groupInfo(c)}${button('Mídia, links e documentos','gallery','soft')}${cancel()}</div>`); }
-async function newStatus() { showModal(`${modalTitle('Meu status')}<form class="stack" id="statusform"><textarea name="body" placeholder="O que está acontecendo?" maxlength="700"></textarea><button type="button" class="soft" id="statusfile">Anexar foto ou vídeo</button><button class="primary">Publicar</button>${cancel()}</form>`); let upload_id; $('#statusfile').onclick = () => go(async () => { const f = await pick('image/*,video/*'); if (f) {
+    return; openPage('chat-info', `${modalTitle(c.title)}<div class="stack"><div class="info-hero">${cavatar(c)}<h2>${esc(c.title)}</h2>${c.kind==='direct'?`<div class="info-actions">${button('Áudio','voicecall','soft','','phone')}${button('Vídeo','videocall','soft','','video')}${button('Buscar','server-search','soft','','search')}</div>`:''}</div>${c.kind === 'direct' ? `<p>@${esc(p.username)}</p><p>${esc(p.bio)}</p>${button(isBlocked ? 'Desbloquear contato' : 'Bloquear contato', (isBlocked ? 'unblock:' : 'block:') + p.id, isBlocked ? 'soft' : 'soft danger')}${!isBlocked?button('Salvar contato','save-contact:'+p.id,'soft'):''}${button('Denunciar contato','reportuser:'+p.id,'soft danger')}` : groupInfo(c)}${button('Mídia, links e documentos', 'gallery', 'soft', '', 'file')}${cancel()}</div>`); }
+async function newStatus() { openPage('status-compose', `${modalTitle('Meu status')}<form class="stack" id="statusform"><textarea name="body" placeholder="O que está acontecendo?" maxlength="700"></textarea><button type="button" class="soft" id="statusfile">Anexar foto ou vídeo</button><button class="primary">Publicar</button>${cancel()}</form>`); let upload_id; $('#statusfile').onclick = () => go(async () => { const f = await pick('image/*,video/*'); if (f) {
     upload_id = (await upload(f)).id;
     toast('Mídia selecionada');
 } }); $('#statusform').onsubmit = e => { e.preventDefault(); go(async () => { await api('/status', 'POST', { body: new FormData(e.target).get('body'), upload_id }); closeModal(); renderSidebar(); }); }; }
@@ -309,7 +322,7 @@ const stickers = ['😀', '😂', '😍', '😎', '😭', '😡', '🤔', '🤯'
 function bindVoice(root) {
     root.querySelectorAll('.voice').forEach(v=>{
         const a=v.querySelector('audio'), seek=v.querySelector('input'), label=v.querySelector('.voice-time'), play=v.querySelector('[data-action^="play:"]');
-        const update=()=>{seek.value=Number.isFinite(a.duration)&&a.duration>0 ? Math.round(a.currentTime/a.duration*1000):0;label.textContent=duration(a.paused&&a.currentTime===0?a.duration:a.currentTime)+' / '+duration(a.duration);play.textContent=a.paused?'▶':'Ⅱ';};
+        const update=()=>{seek.value=Number.isFinite(a.duration)&&a.duration>0 ? Math.round(a.currentTime/a.duration*1000):0;label.textContent=duration(a.paused&&a.currentTime===0?a.duration:a.currentTime)+' / '+duration(a.duration);play.innerHTML=icon(a.paused?'play':'pause');play.setAttribute('aria-label',a.paused?'Reproduzir áudio':'Pausar áudio');};
         ['loadedmetadata','timeupdate','play','pause','ended'].forEach(e=>a.addEventListener(e,update));
         seek.oninput=()=>{if(Number.isFinite(a.duration))a.currentTime=Number(seek.value)/1000*a.duration;};
     });
@@ -317,29 +330,29 @@ function bindVoice(root) {
 function emojiMenu() {
     let group='Recentes'; const key='emoji:'+me.id, recent=localGet(key,[]);
     if(!recent.length)group='Rostos';
-    showModal(`${modalTitle('Emojis')}<input id="emojiSearch" placeholder="Buscar emoji" aria-label="Buscar emoji"><div id="emojiCategories" class="filters"></div><div id="emojiResults" class="emoji-grid"></div><div class="actions">${button('Figurinhas','stickerpacks','soft')}${cancel()}</div>`);
+    openSheet('emoji', `${modalTitle('Emojis')}<input id="emojiSearch" placeholder="Buscar emoji" aria-label="Buscar emoji"><div id="emojiCategories" class="filters"></div><div id="emojiResults" class="emoji-grid"></div><div class="actions">${button('Figurinhas','stickerpacks','soft')}${cancel()}</div>`);
     const render=()=>{ $('#emojiCategories').innerHTML=['Recentes',...Object.keys(emojiGroups)].map(g=>`<button class="chip ${g===group?'active':''}" data-group="${g}">${g}</button>`).join(''); $('#emojiResults').innerHTML=emojiResults(group,$('#emojiSearch').value,recent).map(([e,n])=>`<button type="button" data-emoji="${esc(e)}" aria-label="${esc(n)}">${esc(e)}</button>`).join('')||'<p>Nenhum emoji encontrado.</p>'; };
     $('#emojiCategories').onclick=e=>{const b=e.target.closest('[data-group]');if(b){group=b.dataset.group;render();}};
-    $('#emojiSearch').oninput=render; $('#emojiResults').onclick=e=>{const b=e.target.closest('[data-emoji]'), d=$('#draft');if(!b||!d)return;const emoji=b.dataset.emoji;d.setRangeText(emoji,d.selectionStart,d.selectionEnd,'end');d.dispatchEvent(new Event('input'));localSet(key,[emoji,...recent.filter(x=>x!==emoji)].slice(0,24));closeModal();d.focus();};render();modal.classList.add('context-sheet');
+    $('#emojiSearch').oninput=render; $('#emojiResults').onclick=e=>{const b=e.target.closest('[data-emoji]'), d=$('#draft');if(!b||!d)return;const emoji=b.dataset.emoji;d.setRangeText(emoji,d.selectionStart,d.selectionEnd,'end');d.dispatchEvent(new Event('input'));localSet(key,[emoji,...recent.filter(x=>x!==emoji)].slice(0,24));closeModal();d.focus();};render();
 }
 function gallery() {
     const media=messages.filter(m=>m.upload_id&&!m.deleted), links=messages.filter(m=>!m.deleted&&/https?:\/\//.test(m.body||''));
-    showModal(`${modalTitle('Mídia, links e documentos')}<p class="muted">Histórico carregado nesta conversa</p><div class="gallery-grid">${media.filter(m=>['image','video','sticker'].includes(m.kind)).map(m=>`<button data-action="viewmedia:${m.id}" aria-label="Abrir mídia">${m.kind==='video'?`<video src="${pathMedia(m.upload_id)}" muted preload="metadata"></video>`:`<img src="${pathMedia(m.upload_id)}" loading="lazy" alt="Foto">`}</button>`).join('')}</div><div class="stack">${media.filter(m=>m.kind==='file').map(m=>`<a href="${pathMedia(m.upload_id)}" download>${esc(m.file_name||'Documento')}</a>`).join('')}${links.map(m=>`<p>${formatMessage(m.body)}</p>`).join('')}${cancel()}</div>`);
+    openPage('gallery', `${modalTitle('Mídia, links e documentos')}<p class="muted">Histórico carregado nesta conversa</p><div class="gallery-grid">${media.filter(m=>['image','video','sticker'].includes(m.kind)).map(m=>`<button data-action="viewmedia:${m.id}" aria-label="Abrir mídia">${m.kind==='video'?`<video src="${pathMedia(m.upload_id)}" muted preload="metadata"></video>`:`<img src="${pathMedia(m.upload_id)}" loading="lazy" alt="Foto">`}</button>`).join('')}</div><div class="stack">${media.filter(m=>m.kind==='file').map(m=>`<a href="${pathMedia(m.upload_id)}" download>${esc(m.file_name||'Documento')}</a>`).join('')}${links.map(m=>`<p>${formatMessage(m.body)}</p>`).join('')}${cancel()}</div>`);
 }
 function mediaViewer(id) {
     const list=messages.filter(m=>m.upload_id&&!m.deleted&&['image','video','sticker'].includes(m.kind)), index=list.findIndex(m=>m.id===id), m=list[index]; if(!m)return;
-    const url=pathMedia(m.upload_id); showModal(`<div class="viewer-head">${button('Fechar','close','soft')}<span>${index+1} / ${list.length}</span><a href="${url}" download="${esc(m.file_name||'midia')}">Salvar</a></div><div class="viewer-media">${m.kind==='video'?`<video controls autoplay playsinline src="${url}"></video>`:`<img src="${url}" alt="Mídia" id="zoomImage">`}</div><div class="viewer-nav">${index>0?button('Anterior','viewmedia:'+list[index-1].id,'soft'):''}${m.kind!=='video'?button('Zoom','zoom','soft'):''}${index+1<list.length?button('Próxima','viewmedia:'+list[index+1].id,'soft'):''}</div><p>${formatMessage(m.body)}</p>`);modal.classList.add('viewer');
+    const url=pathMedia(m.upload_id); openViewer('media-viewer', `<div class="viewer-head">${button('Fechar','close','soft')}<span>${index+1} / ${list.length}</span><a href="${url}" download="${esc(m.file_name||'midia')}">Salvar</a></div><div class="viewer-media">${m.kind==='video'?`<video controls autoplay playsinline src="${url}"></video>`:`<img src="${url}" alt="Mídia" id="zoomImage">`}</div><div class="viewer-nav">${index>0?button('Anterior','viewmedia:'+list[index-1].id,'soft'):''}${m.kind!=='video'?button('Zoom','zoom','soft'):''}${index+1<list.length?button('Próxima','viewmedia:'+list[index+1].id,'soft'):''}</div><p>${formatMessage(m.body)}</p>`);
     let startX=0; const v=modal.querySelector('.viewer-media');v.addEventListener('touchstart',e=>{startX=e.changedTouches[0].clientX;},{passive:true});v.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-startX;if(Math.abs(dx)>80){const next=list[index+(dx<0?1:-1)];if(next)mediaViewer(next.id);}},{passive:true});
 }
 function story(index) {
     const s=statusList[index];if(!s)return closeModal();
-    showModal(`<div class="story-progress ${s.mime?.startsWith('video/')?'video-story':''}"><span></span></div><div class="viewer-head"><b>${esc(s.name)}</b>${button('Fechar','close','soft')}</div><div class="viewer-media">${s.upload_id?(s.mime?.startsWith('video/')?`<video controls autoplay playsinline src="${pathMedia(s.upload_id)}"></video>`:`<img src="${pathMedia(s.upload_id)}" alt="Status">`):`<h2>${esc(s.body)}</h2>`}</div>${s.upload_id?`<p>${esc(s.body)}</p>`:''}<div class="viewer-nav">${index?button('Anterior','story:'+(index-1),'soft'):''}${index+1<statusList.length?button('Próximo','story:'+(index+1),'soft'):button('Concluir','close','soft')}</div>`);modal.classList.add('viewer'); if(s.mime?.startsWith('video/'))modal.querySelector('video')?.addEventListener('ended',()=>story(index+1),{once:true});else storyTimer=setTimeout(()=>story(index+1),7000);
+    openViewer('story', `<div class="story-progress ${s.mime?.startsWith('video/')?'video-story':''}"><span></span></div><div class="viewer-head"><b>${esc(s.name)}</b>${button('Fechar','close','soft')}</div><div class="viewer-media">${s.upload_id?(s.mime?.startsWith('video/')?`<video controls autoplay playsinline src="${pathMedia(s.upload_id)}"></video>`:`<img src="${pathMedia(s.upload_id)}" alt="Status">`):`<h2>${esc(s.body)}</h2>`}</div>${s.upload_id?`<p>${esc(s.body)}</p>`:''}<div class="viewer-nav">${index?button('Anterior','story:'+(index-1),'soft'):''}${index+1<statusList.length?button('Próximo','story:'+(index+1),'soft'):button('Concluir','close','soft')}</div>`); if(s.mime?.startsWith('video/'))modal.querySelector('video')?.addEventListener('ended',()=>story(index+1),{once:true});else storyTimer=setTimeout(()=>story(index+1),7000);
 }
 let installPrompt;
 async function experienceAction(a) {
     if(a.startsWith('rowpref:')){const [,id,k]=a.split(':'),c=chats.find(x=>x.id===id);if(c&&['archived','pinned'].includes(k)){await api('/chats/'+id+'/prefs','PATCH',{[k]:!c[k]});closeModal();await refreshChats();}return true;}
     if(a==='recordcancel'){if(record){record.cancelled=true;record.rec.stop();}return true;}
-    if(a==='appearance'){showModal(`${modalTitle('Aparência')}<div class="stack"><label>Tema<select id="themeChoice"><option value="auto">Automático</option><option value="dark">Escuro</option><option value="light">Claro</option></select></label><label>Papel de parede<select id="wallChoice"><option value="pattern">Padrão DeltaChat</option><option value="plain">Cor lisa</option></select></label>${cancel()}</div>`);$('#themeChoice').value=localGet('theme','dark');$('#wallChoice').value=localGet('wallpaper','pattern');$('#themeChoice').onchange=e=>{localSet('theme',e.target.value);applyTheme();};$('#wallChoice').onchange=e=>{localSet('wallpaper',e.target.value);applyTheme();};return true;}
+    if(a==='appearance'){openPage('appearance', `${modalTitle('Aparência')}<div class="stack"><label>Tema<select id="themeChoice"><option value="auto">Automático</option><option value="dark">Escuro</option><option value="light">Claro</option></select></label><label>Papel de parede<select id="wallChoice"><option value="pattern">Padrão DeltaChat</option><option value="plain">Cor lisa</option></select></label>${cancel()}</div>`);$('#themeChoice').value=localGet('theme','dark');$('#wallChoice').value=localGet('wallpaper','pattern');$('#themeChoice').onchange=e=>{localSet('theme',e.target.value);applyTheme();};$('#wallChoice').onchange=e=>{localSet('wallpaper',e.target.value);applyTheme();};return true;}
     if(a==='install'){if(installPrompt){await installPrompt.prompt();installPrompt=null;}else toast('Use o menu do navegador para instalar, se disponível.');return true;}
     if(a==='searchchat'){closeModal();$('#chatSearch').hidden=false;$('#messageSearch').focus();return true;}
     if(a==='searchclose'){chatQuery='';$('#messageSearch').value='';$('#chatSearch').hidden=true;renderMessages();return true;}
@@ -357,24 +370,33 @@ function renderProductChat() {
     const c=currentChat(), banner=$('#pinnedBanner'), compose=$('.compose');
     if(!c||!banner||!compose)return;
     banner.hidden=!c.pinned_message;
-    banner.innerHTML=c.pinned_message ? `<button data-action="jumpmsg:${esc(c.pinned_message)}" class="row">◆ ${esc(c.pinned_preview||'Mensagem fixada')}</button>${c.kind==='direct'||c.role==='admin'?button('Desafixar','unpinmsg','soft'):''}` : '';
+    banner.innerHTML=c.pinned_message ? `<button data-action="jumpmsg:${esc(c.pinned_message)}" class="row">${icon('pin')} ${esc(c.pinned_preview||'Mensagem fixada')}</button>${c.kind==='direct'||c.role==='admin'?button('Desafixar','unpinmsg','soft'):''}` : '';
     const restricted=c.kind==='group'&&c.admins_only&&c.role!=='admin';
     compose.querySelectorAll('button,textarea').forEach(el=>el.disabled=restricted);
-    const draft=$('#draft'); if(draft) draft.placeholder=restricted?'Somente administradores enviam mensagens':'Mensagem';
+    compose.hidden=restricted;
+    let notice=$('#restrictedComposer');
+    if(!notice){notice=document.createElement('div');notice.id='restrictedComposer';notice.className='restricted-composer';notice.textContent='Somente administradores podem enviar mensagens';compose.after(notice);}
+    notice.hidden=!restricted;
+    const presence=$('#presence');if(c.disappearing_seconds&&presence&&!presence.querySelector('.dc-icon'))presence.insertAdjacentHTML('beforeend', ` ${icon('clock')}`);
+}
+function groupMemberActions(c, u) {
+    const admin=c.role==='admin', owner=c.owner===me.id;
+    return `${admin&&u.id!==me.id&&u.id!==c.owner&&(u.role!=='admin'||owner)?button('Remover','remove:'+u.id,'soft danger','','trash'):''}${owner&&u.id!==me.id?button(u.role==='admin'?'Remover admin':'Tornar admin',(u.role==='admin'?'demote:':'promote:')+u.id,'soft','','users'):''}`;
 }
 function groupInfo(c) {
-    const admin=c.role==='admin', owner=c.owner===me.id;
-    return `<p>${esc(c.description||'Sem descrição')}</p><p class="muted">${c.users.length} participantes</p>`+c.users.map(u=>`<div class="group-person"><div class="row">${avatar(u,true)}<div class="rowbody">${esc(u.name)} <small>@${esc(u.username)}</small><br><small>${u.id===c.owner?'Dono':u.role==='admin'?'Administrador':'Membro'}</small></div></div><div class="actions">${admin&&u.id!==me.id&&u.id!==c.owner&&(u.role!=='admin'||owner)?button('Remover','remove:'+u.id,'soft danger'):''}${owner&&u.id!==me.id?button(u.role==='admin'?'Remover admin':'Tornar admin',(u.role==='admin'?'demote:':'promote:')+u.id,'soft'):''}</div></div>`).join('')+(admin?button('Adicionar participante','addmember','soft')+button('Convites e solicitações','group-invites','soft'):'')+(admin||!c.edit_admins_only?button('Editar grupo','group-settings','soft'):'')+button('Sair do grupo','group-leave','soft danger');
+    const admin=c.role==='admin';
+    const people=c.users.map(u=>`<div class="group-person"><button class="row" data-action="member-options:${esc(u.id)}">${avatar(u,true)}<div class="rowbody">${esc(u.name)} <small>@${esc(u.username)}</small><br><span class="group-role">${u.id===c.owner?'Dono':u.role==='admin'?'Administrador':'Membro'}</span></div>${icon('chevron-right')}</button></div>`).join('');
+    return `<p>${esc(c.description||'Sem descrição')}</p><p class="muted">${c.users.length} participantes</p>${people}`+(admin?button('Adicionar participante','addmember','soft','','user-plus')+button('Convites e solicitações','group-invites','soft','','link'):'')+(admin||!c.edit_admins_only?button('Editar grupo','group-settings','soft','','edit'):'')+button('Sair do grupo','group-leave','soft danger','','logout');
 }
 function groupSettings() {
     const c=currentChat(); if(!c)return;
-    showModal(`${modalTitle('Editar grupo')}<form id="groupSettings" class="stack"><label>Nome<input name="title" maxlength="80" required value="${esc(c.title)}"></label><label>Descrição<textarea name="description" maxlength="500">${esc(c.description)}</textarea></label><button type="button" class="soft" id="groupPhoto">Alterar foto do grupo</button><small id="groupPhotoState"></small>${c.role==='admin'?`<label><input type="checkbox" name="admins_only" ${c.admins_only?'checked':''}> Só admins enviam mensagens</label><label><input type="checkbox" name="edit_admins_only" ${c.edit_admins_only?'checked':''}> Só admins editam dados</label>`:''}<button class="primary">Salvar</button>${cancel()}</form>`);
-    let groupAvatar; $('#groupPhoto').onclick=()=>go(async()=>{const f=await pick('image/*');if(f){groupAvatar=(await upload(f)).id;$('#groupPhotoState').textContent='Foto selecionada';}});
+    openPage('group-settings', `${modalTitle('Editar grupo')}<form id="groupSettings" class="stack"><label>Nome<input name="title" maxlength="80" required value="${esc(c.title)}"></label><label>Descrição<textarea name="description" maxlength="500">${esc(c.description)}</textarea></label><button type="button" class="soft" id="groupPhoto">Alterar foto do grupo</button><small id="groupPhotoState"></small>${c.role==='admin'?`<label><input type="checkbox" name="admins_only" ${c.admins_only?'checked':''}> Só admins enviam mensagens</label><label><input type="checkbox" name="edit_admins_only" ${c.edit_admins_only?'checked':''}> Só admins editam dados</label>`:''}<button class="primary">Salvar</button>${cancel()}</form>`);
+    let groupAvatar; $('#groupPhoto').onclick=()=>go(async()=>{const f=await pick('image/*');if(f){groupAvatar=(await upload(f)).id;const state=$('#groupPhotoState');if(state)state.textContent='Foto selecionada';}});
     $('#groupSettings').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);go(async()=>{const b={title:f.get('title'),description:f.get('description')};if(groupAvatar)b.avatar=groupAvatar;if(c.role==='admin'){b.admins_only=f.has('admins_only');b.edit_admins_only=f.has('edit_admins_only');}await api('/chats/'+c.id+'/members','PATCH',b);await refreshChats();await chatInfo();});};
 }
 let productSearchResults=[];
 function serverSearch(cid=null) {
-    showModal(`${modalTitle(cid?'Buscar na conversa':'Buscar em todas as conversas')}<form id="productSearch" class="stack"><input name="q" placeholder="Palavras da mensagem" minlength="2" maxlength="100" required><button class="primary">Pesquisar</button></form><div id="productResults" class="stack"></div>${cancel()}`);
+    openPage('search', `${modalTitle(cid?'Buscar na conversa':'Buscar em todas as conversas')}<form id="productSearch" class="stack"><input name="q" placeholder="Palavras da mensagem" minlength="2" maxlength="100" required><button class="primary">Pesquisar</button></form><div id="productResults" class="stack"></div>${cancel()}`);
     const form=$('#productSearch'); form.onsubmit=e=>{e.preventDefault();const q=new FormData(form).get('q');go(async()=>{const list=await api('/search/messages?q='+encodeURIComponent(q)+(cid?'&chat='+encodeURIComponent(cid):''));if($('#productSearch')!==form)return;productSearchResults=list;$('#productResults').innerHTML=list.map((m,i)=>`<button class="row" data-action="search-result:${i}"><div class="rowbody"><b>${esc(chats.find(c=>c.id===m.chat_id)?.title||m.chat_title||'Conversa')}</b><br>${esc(summary(m))}<br><small>${day(m.created)} · ${esc(m.sender_name)}</small></div></button>`).join('')||'<p>Nenhum resultado.</p>';});};
     form.elements.q.focus();
 }
@@ -388,22 +410,27 @@ async function jumpToMessage(cid,mid,seq) {
     if(el){el.scrollIntoView({block:'center'});el.classList.add('highlight-message');setTimeout(()=>el.classList.remove('highlight-message'),1500);}else toast('Mensagem fora do histórico carregado.');
 }
 function joinGroup(code='') {
-    showModal(`${modalTitle('Entrar no grupo')}<form id="joinGroup" class="stack"><label>Link ou código do convite<input name="code" required maxlength="300" value="${esc(code)}"></label><button class="primary">Entrar</button>${cancel()}</form>`);
+    openPage('join', `${modalTitle('Entrar no grupo')}<form id="joinGroup" class="stack"><label>Link ou código do convite<input name="code" required maxlength="300" value="${esc(code)}"></label><button class="primary">Entrar</button>${cancel()}</form>`);
     $('#joinGroup').onsubmit=e=>{e.preventDefault();const raw=String(new FormData(e.target).get('code')).trim();go(async()=>{let code=raw;if(raw.startsWith('https://')||raw.startsWith('http://')){const url=new URL(raw);if(url.origin!==location.origin)throw Error('Link de convite inválido');code=new URLSearchParams(url.hash.slice(1)).get('join')||'';}const r=await api('/group-join','POST',{code});closeModal();if(r.pending)toast('Solicitação enviada aos administradores');else{await refreshChats();await openChat(r.id);}});};
 }
 async function groupInvites() {
     const cid=current;if(!cid)return;
     const [invite,requests]=await Promise.all([api('/chats/'+cid+'/invite'),api('/chats/'+cid+'/join-requests')]);if(current!==cid)return;
-    showModal(`${modalTitle('Convites de grupo')}<div class="stack"><p>${invite&&invite.expiry>Date.now()?'Convite ativo até '+day(invite.expiry):'Nenhum convite ativo'}</p><label><input type="checkbox" id="joinApproval" checked> Exigir aprovação dos administradores</label>${button('Gerar novo convite','invite-new','primary')}${invite?button('Revogar convite','invite-revoke','soft danger'):''}<h3>Solicitações de entrada</h3>${requests.map(r=>`<div class="group-person"><b>${esc(r.name)}</b><small> @${esc(r.username)}</small><div class="actions">${button('Aprovar','approve:'+r.user_id,'soft')}${button('Recusar','reject:'+r.user_id,'soft danger')}</div></div>`).join('')||'<p>Nenhuma solicitação.</p>'}${cancel()}</div>`);
+    openPage('invites', `${modalTitle('Convites de grupo')}<div class="stack"><p>${invite&&invite.expiry>Date.now()?'Convite ativo até '+day(invite.expiry):'Nenhum convite ativo'}</p><label><input type="checkbox" id="joinApproval" checked> Exigir aprovação dos administradores</label>${button('Gerar novo convite','invite-new','primary')}${invite?button('Revogar convite','invite-revoke','soft danger'):''}<h3>Solicitações de entrada</h3>${requests.map(r=>`<div class="group-person"><b>${esc(r.name)}</b><small> @${esc(r.username)}</small><div class="actions">${button('Aprovar','approve:'+r.user_id,'soft')}${button('Recusar','reject:'+r.user_id,'soft danger')}</div></div>`).join('')||'<p>Nenhuma solicitação.</p>'}${cancel()}</div>`);
 }
 async function savedContacts() {
-    const list=await api('/contacts');showModal(`${modalTitle('Meus contatos')}<div class="stack">${list.map(u=>`<div class="group-person"><button class="row" data-action="contact-open:${u.id}">${avatar(u,true)}<span>${esc(u.name)}<br><small>@${esc(u.username)}</small></span></button><div class="actions">${button(u.favorite?'Remover favorito':'Favoritar','contact-fav:'+u.id+':'+Number(!u.favorite),'soft')}${button('Remover','contact-remove:'+u.id,'soft danger')}</div></div>`).join('')||'<p>Salve contatos nas informações da conversa privada.</p>'}${button('Nova conversa','new','soft')}${cancel()}</div>`);
+    const list=await api('/contacts');openPage('contacts', `${modalTitle('Meus contatos')}<div class="stack">${list.map(u=>`<div class="group-person"><button class="row" data-action="contact-open:${u.id}">${avatar(u,true)}<span>${esc(u.name)}<br><small>@${esc(u.username)}</small></span></button><div class="actions">${button(u.favorite?'Remover favorito':'Favoritar','contact-fav:'+u.id+':'+Number(!u.favorite),'soft')}${button('Remover','contact-remove:'+u.id,'soft danger')}</div></div>`).join('')||'<p>Salve contatos nas informações da conversa privada.</p>'}${button('Nova conversa', 'new', 'soft', '', 'new')}${cancel()}</div>`);
 }
 async function productAction(a) {
     const c=currentChat(), [k,id,extra]=a.split(':');
+    if(k==='member-options'){
+        const u=c?.users.find(user=>user.id===id);
+        if(u&&c.kind==='group')openSheet('member-options',`${modalTitle(u.name)}<div class="profilehead">${avatar(u)}<p>@${esc(u.username)}</p></div><div class="menu">${groupMemberActions(c,u)}</div>`);
+        return true;
+    }
     if(a==='join-group'){joinGroup();return true;}
     if(a==='group-invites'){await groupInvites();return true;}
-    if(a==='invite-new'){const r=await api('/chats/'+current+'/invite','POST',{approval:$('#joinApproval').checked});const link=location.origin+'/#join='+r.code;showModal(`${modalTitle('Novo convite')}<p>O código expira em 7 dias. Compartilhe apenas com quem deve entrar.</p><input id="inviteLink" readonly value="${esc(link)}">${button('Copiar link','copy-invite','primary')}${button('Voltar','group-invites','soft')}${cancel()}`);return true;}
+    if(a==='invite-new'){const r=await api('/chats/'+current+'/invite','POST',{approval:$('#joinApproval').checked});const link=location.origin+'/#join='+r.code;openPage('invite-new', `${modalTitle('Novo convite')}<p>O código expira em 7 dias. Compartilhe apenas com quem deve entrar.</p><input id="inviteLink" readonly value="${esc(link)}">${button('Copiar link','copy-invite','primary')}${button('Voltar','group-invites','soft')}${cancel()}`);return true;}
     if(a==='copy-invite'){const el=$('#inviteLink');el.select();try{await navigator.clipboard.writeText(el.value);toast('Link copiado');}catch{toast('Selecione e copie o link manualmente');}return true;}
     if(a==='invite-revoke'){await api('/chats/'+current+'/invite','DELETE');await groupInvites();return true;}
     if(k==='approve'||k==='reject'){await api('/chats/'+current+'/join-requests','POST',{user_id:id,approve:k==='approve'});await groupInvites();return true;}
@@ -411,36 +438,35 @@ async function productAction(a) {
     if(k==='save-contact'){await api('/contacts','POST',{target:id,enabled:true});toast('Contato salvo');return true;}
     if(k==='contact-fav'||k==='contact-remove'){await api('/contacts','POST',{target:id,enabled:k!=='contact-remove',favorite:extra==='1'});await savedContacts();return true;}
     if(k==='contact-open'){const r=await api('/chats','POST',{users:[id]});closeModal();await refreshChats();await openChat(r.id);return true;}
-    if(k==='reportuser'||k==='reportmsg'){showModal(`${modalTitle('Denunciar')}<form id="reportForm" class="stack"><label>Motivo<textarea name="reason" required maxlength="500"></textarea></label><button class="primary">Enviar denúncia</button>${cancel()}</form>`);$('#reportForm').onsubmit=e=>{e.preventDefault();const reason=new FormData(e.target).get('reason');go(async()=>{await api('/reports','POST',{reason,[k==='reportmsg'?'message_id':'target']:id});closeModal();toast('Denúncia registrada');});};return true;}
+    if(k==='reportuser'||k==='reportmsg'){openSheet('report', `${modalTitle('Denunciar')}<form id="reportForm" class="stack"><label>Motivo<textarea name="reason" required maxlength="500"></textarea></label><button class="primary">Enviar denúncia</button>${cancel()}</form>`);$('#reportForm').onsubmit=e=>{e.preventDefault();const reason=new FormData(e.target).get('reason');go(async()=>{await api('/reports','POST',{reason,[k==='reportmsg'?'message_id':'target']:id});closeModal();toast('Denúncia registrada');});};return true;}
     if(a==='global-search' ||a==='server-search'){serverSearch(a==='server-search'?current:null);return true;}
     if(k==='search-result'){const m=productSearchResults[Number(id)];closeModal();if(m)await jumpToMessage(m.chat_id,m.id,m.seq);return true;}
     if(k==='jumpmsg'){await jumpToMessage(current,id,c?.pinned_seq);return true;}
-    if(k==='msg-receipts'){const m=messages.find(x=>x.id===id);if(!m)return true;const list=receipts.filter(r=>r.user_id!==me.id&&m.seq>(r.joined_seq||0));showModal(`${modalTitle('Informações de entrega')}<div class="stack">${list.map(r=>`<div class="row"><div class="rowbody">${esc(c.users.find(u=>u.id===r.user_id)?.name||'Participante')}</div><small>${r.read_seq>=m.seq?'Lida':r.delivered_seq>=m.seq?'Entregue':'Enviada'}</small></div>`).join('')||'<p>Nenhum destinatário atual.</p>'}${cancel()}</div>`);return true;}
-    if(k==='hide'){showModal(`${modalTitle('Apagar para mim?')}<p>A mensagem será ocultada apenas para você.</p>${button('Apagar','confirmhide:'+id,'soft danger')}${cancel()}`);return true;}
+    if(k==='msg-receipts'){const m=messages.find(x=>x.id===id);if(!m)return true;const list=receipts.filter(r=>r.user_id!==me.id&&m.seq>(r.joined_seq||0));openSheet('receipts', `${modalTitle('Informações de entrega')}<div class="stack">${list.map(r=>`<div class="row"><div class="rowbody">${esc(c.users.find(u=>u.id===r.user_id)?.name||'Participante')}</div><small>${r.read_seq>=m.seq?'Lida':r.delivered_seq>=m.seq?'Entregue':'Enviada'}</small></div>`).join('')||'<p>Nenhum destinatário atual.</p>'}${cancel()}</div>`);return true;}
+    if(k==='hide'){openConfirm('hide', `${modalTitle('Apagar para mim?')}<p>A mensagem será ocultada apenas para você.</p>${button('Apagar','confirmhide:'+id,'soft danger')}${cancel()}`);return true;}
     if(k==='confirmhide'){await api('/messages/'+id+'/hide','POST',{});messages=messages.filter(m=>m.id!==id);closeModal();await refreshChats();await fetchMessages();return true;}
     if(k==='pinmsg'||a==='unpinmsg'){await api('/chats/'+current+'/pin-message','PATCH',{message_id:k==='pinmsg'&&c.pinned_message!==id?id:null});closeModal();await refreshChats();return true;}
-    if(a==='disappearing'){showModal(`${modalTitle('Mensagens temporárias')}<p>Aplica-se somente a novas mensagens.</p><div class="stack">${[[0,'Desativadas'],[86400,'24 horas'],[604800,'7 dias'],[7776000,'90 dias']].map(([n,label])=>button((c.disappearing_seconds===n?'✓ ':'')+label,'expire:'+n,'soft')).join('')}${cancel()}</div>`);return true;}
+    if(a==='disappearing'){openSheet('temporary', `${modalTitle('Mensagens temporárias')}<p>Aplica-se somente a novas mensagens.</p><div class="stack">${[[0,'Desativadas'],[86400,'24 horas'],[604800,'7 dias'],[7776000,'90 dias']].map(([n,label])=>button((c.disappearing_seconds===n?'✓ ':'')+label,'expire:'+n,'soft')).join('')}${cancel()}</div>`);return true;}
     if(k==='expire'){await api('/chats/'+current+'/disappearing','PATCH',{seconds:Number(id)});closeModal();await refreshChats();return true;}
     if(a==='group-settings'){groupSettings();return true;}
-    if(a==='group-leave'){showModal(`${modalTitle('Sair do grupo?')}<p>Você deixará de receber mensagens. Se for o dono, outro participante assumirá o grupo.</p>${button('Sair','confirmleave','soft danger')}${cancel()}`);return true;}
+    if(a==='group-leave'){openConfirm('leave', `${modalTitle('Sair do grupo?')}<p>Você deixará de receber mensagens. Se for o dono, outro participante assumirá o grupo.</p>${button('Sair','confirmleave','soft danger')}${cancel()}`);return true;}
     if(a==='confirmleave'){await api('/chats/'+current+'/members','PATCH',{leave:true});closeModal();await refreshChats();return true;}
     if(k==='promote'||k==='demote'){await api('/chats/'+current+'/members','PATCH',{[k]:id});await refreshChats();await chatInfo();return true;}
     if(a==='poll-new') {
-        const cid=current;showModal(`${modalTitle('Criar enquete')}<form id="pollForm" class="stack"><input name="question" placeholder="Pergunta" required maxlength="500"><div id="pollOptions"><input name="option" placeholder="Opção 1" required maxlength="100"><input name="option" placeholder="Opção 2" required maxlength="100"></div><button type="button" class="soft" id="pollAdd">Adicionar opção</button><button class="primary">Enviar enquete</button>${cancel()}</form>`);
+        const cid=current;openPage('poll', `${modalTitle('Criar enquete')}<form id="pollForm" class="stack"><input name="question" placeholder="Pergunta" required maxlength="500"><div id="pollOptions"><input name="option" placeholder="Opção 1" required maxlength="100"><input name="option" placeholder="Opção 2" required maxlength="100"></div><button type="button" class="soft" id="pollAdd">Adicionar opção</button><button class="primary">Enviar enquete</button>${cancel()}</form>`);
         $('#pollAdd').onclick=()=>{const el=$('#pollOptions'),n=el.children.length;if(n<10)el.insertAdjacentHTML('beforeend',`<input name="option" placeholder="Opção ${n+1}" required maxlength="100">`);};
         const form=$('#pollForm');form.onsubmit=e=>{e.preventDefault();const f=new FormData(form);go(async()=>{await api('/chats/'+cid+'/messages','POST',{kind:'poll',body:f.get('question'),options:f.getAll('option'),client_id:uuid()});closeModal();if(current===cid)await fetchMessages(true);});};return true;
     }
     if(k==='vote'){const m=messages.find(x=>x.id===id),option=Number(extra);if(m?.poll)await api('/messages/'+id+'/vote','POST',{option:m.poll.selected===option?null:option});await fetchMessages();return true;}
-    if(a==='sessions'){const list=await api('/sessions');showModal(`${modalTitle('Aparelhos conectados')}<div class="stack">${list.map(s=>`<div class="row"><div class="rowbody"><b>${s.current?'Este aparelho':'Outra sessão'}</b><br><small>Expira em ${day(s.expiry)} ${time(s.expiry)}</small></div>${s.current?'':button('Encerrar','revoke:'+s.id,'soft danger')}</div>`).join('')}${cancel()}</div>`);return true;}
+    if(a==='sessions'){const list=await api('/sessions');openPage('sessions', `${modalTitle('Aparelhos conectados')}<div class="stack">${list.map(s=>`<div class="row"><div class="rowbody"><b>${s.current?'Este aparelho':'Outra sessão'}</b><br><small>Expira em ${day(s.expiry)} ${time(s.expiry)}</small></div>${s.current?'':button('Encerrar','revoke:'+s.id,'soft danger')}</div>`).join('')}${cancel()}</div>`);return true;}
     if(k==='revoke'){await api('/sessions/'+id,'DELETE');await productAction('sessions');return true;}
     return false;
 }
 function initExperience() {
     window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;});
     if(!window.DeltaNative&&'serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
-    modal.addEventListener('close',()=>{clearTimeout(storyTimer);if(mediaCleanup){mediaCleanup();mediaCleanup=null;}modal.classList.remove('context-sheet','viewer');});
     document.addEventListener('click',e=>{const a=e.target.closest('a[target="_blank"]');if(a&&window.DeltaNative){if(new URL(a.href).origin===location.origin){e.preventDefault();toast(a.href);}else a.removeAttribute('target');}},true);
-    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.open){e.preventDefault();closeModal();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&me){e.preventDefault();if(current)go(()=>action('searchchat'));else $('#search')?.focus();}});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&layers.active){e.preventDefault();layers.back();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&me){e.preventDefault();if(current)go(()=>action('searchchat'));else $('#search')?.focus();}});
     let gesture=null, rowGesture=null, timer, suppressUntil=0, micTimer, micSuppress=0;
     document.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||!e.target.closest('.compose [data-action="record"]')||record||startingRecord)return; const g={x:e.clientX,y:e.clientY,ended:false,locked:false,cancelled:false,started:false};micGesture=g;micTimer=setTimeout(()=>{g.started=true;micSuppress=Date.now()+1000;go(toggleRecord);},220);});
     document.addEventListener('pointermove',e=>{const g=micGesture;if(!g?.started||g.ended)return;if(e.clientX-g.x< -65){g.cancelled=true;g.ended=true;if(record){record.cancelled=true;record.rec.stop();}}else if(e.clientY-g.y< -65){g.locked=true;const h=$('#recordHint');if(h)h.textContent='Gravação travada';}});
@@ -449,16 +475,16 @@ function initExperience() {
     document.addEventListener('click',e=>{if(Date.now()<micSuppress&&e.target.closest('.compose [data-action="record"]')){e.preventDefault();e.stopImmediatePropagation();}else if(e.target.closest('.compose [data-action="record"]')&&!startingRecord)micGesture=null;},true);
     document.addEventListener('pointerdown',e=>{const row=e.target.closest('#items [data-action^="open:"]');rowGesture=row?{id:row.dataset.action.slice(5),x:e.clientX,y:e.clientY}:null;const b=e.target.closest('.bubble[data-message]');if(!b||e.target.closest('button,a,input,audio,video')||!messages.some(m=>m.id===b.dataset.message))return;gesture={id:b.dataset.message,x:e.clientX,y:e.clientY};if(e.pointerType!=='mouse')timer=setTimeout(()=>{if(!gesture)return;suppressUntil=Date.now()+700;navigator.vibrate?.(15);messageMenu(gesture.id);gesture=null;},520);});
     document.addEventListener('pointermove',e=>{if(gesture&&Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)>12)clearTimeout(timer);});
-    document.addEventListener('pointerup',e=>{if(rowGesture&&Math.abs(e.clientX-rowGesture.x)>75&&Math.abs(e.clientY-rowGesture.y)<45){const c=chats.find(x=>x.id===rowGesture.id);if(c){suppressUntil=Date.now()+500;showModal(`${modalTitle(c.title)}<div class="menu">${button(c.archived?'Desarquivar':'Arquivar','rowpref:'+c.id+':archived','soft')}${button(c.pinned?'Desafixar':'Fixar','rowpref:'+c.id+':pinned','soft')}${cancel()}</div>`);modal.classList.add('context-sheet');}}rowGesture=null;clearTimeout(timer);if(gesture&&e.clientX-gesture.x>65&&Math.abs(e.clientY-gesture.y)<55){suppressUntil=Date.now()+500;go(()=>action('reply:'+gesture.id));}gesture=null;});
+    document.addEventListener('pointerup',e=>{if(rowGesture&&Math.abs(e.clientX-rowGesture.x)>75&&Math.abs(e.clientY-rowGesture.y)<45){const c=chats.find(x=>x.id===rowGesture.id);if(c){suppressUntil=Date.now()+500;openSheet('row-actions', `${modalTitle(c.title)}<div class="menu">${button(c.archived?'Desarquivar':'Arquivar','rowpref:'+c.id+':archived','soft')}${button(c.pinned?'Desafixar':'Fixar','rowpref:'+c.id+':pinned','soft')}${cancel()}</div>`);}}rowGesture=null;clearTimeout(timer);if(gesture&&e.clientX-gesture.x>65&&Math.abs(e.clientY-gesture.y)<55){suppressUntil=Date.now()+500;go(()=>action('reply:'+gesture.id));}gesture=null;});
     document.addEventListener('pointercancel',()=>{clearTimeout(timer);gesture=null;});
     document.addEventListener('click',e=>{if(Date.now()<suppressUntil&&e.target.closest('.bubble,#items [data-action^="open:"]')){e.stopImmediatePropagation();e.preventDefault();}},true);
     document.addEventListener('contextmenu',e=>{const b=e.target.closest('.bubble[data-message]');if(b&&messages.some(m=>m.id===b.dataset.message)){e.preventDefault();messageMenu(b.dataset.message);}});
-    document.addEventListener('paste',e=>{if(!current||modal.open||!me)return;const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));if(f){e.preventDefault();previewFiles([f],'image',current);}});
+    document.addEventListener('paste',e=>{if(!current||layers.active||!me)return;const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));if(f){e.preventDefault();previewFiles([f],'image',current);}});
     document.addEventListener('dragover',e=>{if(current&&e.target.closest('#chat')&&e.dataTransfer?.types.includes('Files'))e.preventDefault();});
-    document.addEventListener('drop',e=>{if(!current||!e.target.closest('#chat')||modal.open)return;const files=[...(e.dataTransfer?.files||[])];if(files.length){e.preventDefault();const kind=files.every(f=>f.type.startsWith('image/'))?'image':files.every(f=>f.type.startsWith('video/'))?'video':'file';previewFiles(files.slice(0,10),kind,current);}});
+    document.addEventListener('drop',e=>{if(!current||!e.target.closest('#chat')||layers.active)return;const files=[...(e.dataTransfer?.files||[])];if(files.length){e.preventDefault();const kind=files.every(f=>f.type.startsWith('image/'))?'image':files.every(f=>f.type.startsWith('video/'))?'video':'file';previewFiles(files.slice(0,10),kind,current);}});
 }
 
-function stickerMenu() { showModal(`${modalTitle('Figurinhas')}<div class="stickergrid">${stickers.map((s, i) => button(s, 'sticker:' + i, 'soft')).join('')}</div><div class="actions">${button('Enviar imagem como figurinha', 'attach:sticker', 'soft')}${cancel()}</div>`); }
+function stickerMenu() { openSheet('stickers', `${modalTitle('Figurinhas')}<div class="stickergrid">${stickers.map((s, i) => button(s, 'sticker:' + i, 'soft')).join('')}</div><div class="actions">${button('Enviar imagem como figurinha', 'attach:sticker', 'soft')}${cancel()}</div>`); }
 async function back() { if (record||startingRecord) {
     toast('Finalize a gravação antes de sair');
     return;
@@ -475,7 +501,7 @@ async function action(a) { if (a.startsWith('auth-')) {
     await api('/resend', 'POST', { login });
     return toast('Solicitação enviada');
 } if (a === 'close')
-    return closeModal(); if (!me)
+    return layers.back(); if (!me)
     return; if (a.startsWith('tab-')) {
     if(record||startingRecord)throw Error('Finalize a gravação antes de sair');
     tab = a.slice(4);
@@ -497,7 +523,7 @@ async function action(a) { if (a.startsWith('auth-')) {
     return newChat(); if (a === 'newgroup')
     return newChat(true); if (a === 'creategroup')
     return; if (a === 'topmenu') {
-    showModal(`${modalTitle('DeltaChat')}<div class="menu">${button('Nova conversa', 'new', 'soft')}${button('Novo grupo', 'newgroup', 'soft')}${button('Entrar por convite','join-group','soft')}${button('Meus contatos','contacts','soft')}${button('Meu perfil', 'tab-settings', 'soft')}${button('Favoritas', 'stars', 'soft')}${cancel()}</div>`);
+    openPopover('top-menu', `${modalTitle('DeltaChat')}<div class="menu">${button('Nova conversa', 'new', 'soft', '', 'new')}${button('Novo grupo', 'newgroup', 'soft', '', 'users')}${button('Entrar por convite', 'join-group', 'soft', '', 'link')}${button('Meus contatos', 'contacts', 'soft', '', 'users')}${button('Configurações', 'tab-settings', 'soft', '', 'settings')}${button('Favoritas', 'stars', 'soft', '', 'star')}${cancel()}</div>`);
     return;
 } if(await productAction(a)) return; if(await experienceAction(a)) return; if (a === 'send')
     return sendText(); if (a === 'record')
@@ -506,7 +532,7 @@ async function action(a) { if (a.startsWith('auth-')) {
     reply = null;
     return renderReply();
 } if (a === 'attach') {
-    showModal(`${modalTitle('Anexar')}<div class="menu">${[['image', 'Foto'], ['video', 'Vídeo'], ['audio', 'Áudio'], ['file', 'Documento']].map(([k, t]) => button(t, 'attach:' + k, 'soft')).join('')}${button('Enquete','poll-new','soft')}${cancel()}</div>`);
+    openSheet('attach', `${modalTitle('Anexar')}<div class="attachment-grid">${[['image', 'Foto','image'], ['video', 'Vídeo','video'], ['audio', 'Áudio','headphones'], ['file', 'Documento','file']].map(([k, t, symbol]) => button(t, 'attach:' + k, 'soft','',symbol)).join('')}${button('Enquete', 'poll-new', 'soft', '', 'poll')}${cancel()}</div>`);
     return;
 } if (a.startsWith('attach:'))
     return attach(a.split(':')[1]); if (a === 'stickers')
@@ -517,7 +543,7 @@ async function action(a) { if (a.startsWith('auth-')) {
     return messageMenu(a.slice(8)); if (a === 'chatinfo')
     return chatInfo(); if (a === 'chatmenu') {
     const c = currentChat();
-    showModal(`${modalTitle('Conversa')}<div class="menu">${button('Informações', 'chatinfo', 'soft')}${button('Buscar mensagens','server-search','soft')}${button('Mídia, links e documentos','gallery','soft')}${button(c.pinned ? 'Desafixar' : 'Fixar', 'pref:pinned', 'soft')}${button(c.archived ? 'Desarquivar' : 'Arquivar', 'pref:archived', 'soft')}${button(c.muted ? 'Reativar aviso' : 'Silenciar', 'pref:muted', 'soft')}${c.kind==='direct'||c.role==='admin'?button('Mensagens temporárias','disappearing','soft'):''}${cancel()}</div>`);
+    openPopover('chat-menu', `${modalTitle('Conversa')}<div class="menu">${button('Informações', 'chatinfo', 'soft', '', 'info')}${button('Buscar mensagens', 'server-search', 'soft', '', 'search')}${button('Mídia, links e documentos', 'gallery', 'soft', '', 'file')}${button(c.pinned ? 'Desafixar' : 'Fixar', 'pref:pinned', 'soft')}${button(c.archived ? 'Desarquivar' : 'Arquivar', 'pref:archived', 'soft')}${button(c.muted ? 'Reativar aviso' : 'Silenciar', 'pref:muted', 'soft')}${c.kind==='direct'||c.role==='admin'?button('Mensagens temporárias', 'disappearing', 'soft', '', 'clock'):''}${cancel()}</div>`);
     return;
 } if (a.startsWith('pref:')) {
     const c = currentChat(), k = a.slice(5);
@@ -532,14 +558,14 @@ async function action(a) { if (a.startsWith('auth-')) {
     return renderSidebar();
 } if (a === 'stars') {
     const list = await api('/stars');
-    showModal(`${modalTitle('Mensagens favoritas')}<div class="stack">${list.map(m => `<button class="row" data-action="staropen:${m.chat_id}"><div class="rowbody">${esc(summary(m))}<br><small>${esc(m.sender_name)} · ${day(m.created)}</small></div></button>`).join('') || '<p>Nenhuma mensagem favorita.</p>'}${cancel()}</div>`);
+    openPage('stars', `${modalTitle('Mensagens favoritas')}<div class="stack">${list.map(m => `<button class="row" data-action="staropen:${m.chat_id}"><div class="rowbody">${esc(summary(m))}<br><small>${esc(m.sender_name)} · ${day(m.created)}</small></div></button>`).join('') || '<p>Nenhuma mensagem favorita.</p>'}${cancel()}</div>`);
     return;
 } if (a.startsWith('staropen:')) {
     closeModal();
     return openChat(a.split(':')[1]);
 } if (a === 'blocks') {
     const list = await api('/blocks');
-    showModal(`${modalTitle('Contatos bloqueados')}<div id="blockedContacts" class="stack">${list.map(u => `<div class="row">${avatar(u, true)}<div class="rowbody">${esc(u.name)}</div>${button('Desbloquear', 'unblock:' + u.id, 'soft')}</div>`).join('') || '<p>Nenhum contato bloqueado.</p>'}${cancel()}</div>`);
+    openPage('blocks', `${modalTitle('Contatos bloqueados')}<div id="blockedContacts" class="stack">${list.map(u => `<div class="row">${avatar(u, true)}<div class="rowbody">${esc(u.name)}</div>${button('Desbloquear', 'unblock:' + u.id, 'soft')}</div>`).join('') || '<p>Nenhum contato bloqueado.</p>'}${cancel()}</div>`);
     return;
 } if (a.startsWith('block:') || a.startsWith('unblock:')) {
     const enabled = a.startsWith('block:'), fromList = !!modal.querySelector('#blockedContacts');
@@ -566,8 +592,10 @@ async function action(a) { if (a.startsWith('auth-')) {
     renderServerStatus();
     checkServer();
     return;
-} if (a === 'voicecall' || a === 'videocall')
-    return startCall(peer(currentChat()).id, a === 'voicecall' ? 'audio' : 'video'); if (a.startsWith('callagain:')) {
+} if (a === 'voicecall' || a === 'videocall') {
+    closeModal();
+    return startCall(peer(currentChat()).id, a === 'voicecall' ? 'audio' : 'video');
+} if (a.startsWith('callagain:')) {
     const [, target, kind] = a.split(':');
     return startCall(target, kind);
 } if (a === 'acceptcall')
@@ -581,12 +609,12 @@ async function action(a) { if (a.startsWith('auth-')) {
     return renderCall();
 } if (a === 'renamegroup') {
     const c = currentChat();
-    showModal(`${modalTitle('Renomear grupo')}<form id="renameform" class="stack"><input name="title" value="${esc(c.title)}" required maxlength="80"><button class="primary">Salvar</button>${cancel()}</form>`);
+    openPage('rename', `${modalTitle('Renomear grupo')}<form id="renameform" class="stack"><input name="title" value="${esc(c.title)}" required maxlength="80"><button class="primary">Salvar</button>${cancel()}</form>`);
     $('#renameform').onsubmit = e => { e.preventDefault(); go(async () => { await api('/chats/' + c.id + '/members', 'PATCH', { title: new FormData(e.target).get('title') }); closeModal(); await refreshChats(); renderChat(); }); };
     return;
 } if (a === 'addmember') {
     const c = currentChat();
-    showModal(`${modalTitle('Adicionar participante')}<div class="stack"><input id="addfind" placeholder="Nome ou usuário"><div id="addresults"></div>${cancel()}</div>`);
+    openPage('add-member', `${modalTitle('Adicionar participante')}<div class="stack"><input id="addfind" placeholder="Nome ou usuário"><div id="addresults"></div>${cancel()}</div>`);
     let t;
     $('#addfind').oninput = e => { clearTimeout(t); const q = e.target.value; t = setTimeout(() => go(async () => { const users = await api('/users?q=' + encodeURIComponent(q.replace(/^@/, ''))), el = $('#addresults'); if (!el)
         return; el.innerHTML = users.filter(u => !c.users.some(x => x.id === u.id)).map(u => button(esc(u.name) + ' @' + esc(u.username), 'add:' + u.id, 'row')).join(''); }), 300); };
@@ -609,25 +637,25 @@ async function action(a) { if (a.startsWith('auth-')) {
     closeModal();
     return fetchMessages();
 } if (k === 'delete') {
-    showModal(`${modalTitle('Apagar para todos?')}<p>O conteúdo será removido da conversa.</p><div class="actions">${cancel()}${button('Apagar', 'confirmdelete:' + id, 'soft danger')}</div>`);
+    openConfirm('delete', `${modalTitle('Apagar para todos?')}<p>O conteúdo será removido da conversa.</p><div class="actions">${cancel()}${button('Apagar', 'confirmdelete:' + id, 'soft danger')}</div>`);
     return;
 } if (k === 'confirmdelete') {
     await api('/messages/' + id + '/delete', 'POST', {});
     closeModal();
     return fetchMessages();
 } if (k === 'edit') {
-    showModal(`${modalTitle('Editar mensagem')}<form class="stack" id="editform"><textarea name="body" required maxlength="8000">${esc(m.body)}</textarea><button class="primary">Salvar</button>${cancel()}</form>`);
+    openPage('edit', `${modalTitle('Editar mensagem')}<form class="stack" id="editform"><textarea name="body" required maxlength="8000">${esc(m.body)}</textarea><button class="primary">Salvar</button>${cancel()}</form>`);
     $('#editform').onsubmit = e => { e.preventDefault(); go(async () => { await api('/messages/' + id + '/edit', 'POST', { body: new FormData(e.target).get('body') }); closeModal(); await fetchMessages(); }); };
     return;
 } if (k === 'react') {
-    showModal(`${modalTitle('Reagir')}<div class="stickergrid">${['❤️', '👍', '😂', '😮', '😢', '🙏', ''].map((x, i) => button(x || '×', 'setreact:' + id + ':' + i, 'soft')).join('')}</div>${cancel()}`);
+    openSheet('reactions', `${modalTitle('Reagir')}<div class="stickergrid">${['❤️', '👍', '😂', '😮', '😢', '🙏', ''].map((x, i) => button(x || '×', 'setreact:' + id + ':' + i, 'soft')).join('')}</div>${cancel()}`);
     return;
 } if (k === 'setreact') {
     await api('/messages/' + id + '/react', 'POST', { emoji: ['❤️', '👍', '😂', '😮', '😢', '🙏', ''][Number(extra)] });
     closeModal();
     return fetchMessages();
 } if (k === 'forward') {
-    showModal(`${modalTitle('Encaminhar para')}<div class="stack">${chats.filter(c => c.id !== current).map(c => button(esc(c.title), 'fwd:' + id + ':' + c.id, 'row')).join('') || '<p>Nenhuma outra conversa.</p>'}${cancel()}</div>`);
+    openPage('forward', `${modalTitle('Encaminhar para')}<div class="stack">${chats.filter(c => c.id !== current).map(c => button(esc(c.title), 'fwd:' + id + ':' + c.id, 'row')).join('') || '<p>Nenhuma outra conversa.</p>'}${cancel()}</div>`);
     return;
 } if (k === 'fwd') {
     let upload_id;
@@ -644,7 +672,7 @@ async function action(a) { if (a.startsWith('auth-')) {
     return refreshChats();
 } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-action]'); if (!b)
-    return; if (b.dataset.action === 'creategroup')
+    return; actionAnchor = b; if (b.dataset.action === 'creategroup')
     return; if (b.dataset.action.startsWith('tab-'))
     closeModal(); go(() => action(b.dataset.action)); });
 document.addEventListener('visibilitychange', () => { if (me && !document.hidden)
@@ -654,8 +682,8 @@ window.deltaOpenChat = id => { if (me && /^[a-f0-9-]{36}$/.test(id))
 window.deltaBack = () => { if (call) {
     toast('Encerre a chamada antes de sair');
     return true;
-} if (modal.open) {
-    closeModal();
+} if (layers.active) {
+    layers.back();
     return true;
 } if (current) {
     go(back);

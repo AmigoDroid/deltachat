@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#172135">
+<title>DeltaChat</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="css/experience.css">
+<link rel="stylesheet" href="css/navigation.css">
+<link rel="stylesheet" href="css/motion.css">
+
+</head>
+<body class="gallery-dev"><svg xmlns="http://www.w3.org/2000/svg" class="dc-sprite" aria-hidden="true" width="0" height="0">
+<symbol id="dc-chat" viewBox="0 0 24 24">
+<path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5H5l-3 2 1.5-5A8.4 8.4 0 0 1 3 11.5a9 9 0 0 1 18 0Z"/>
+</symbol>
+<symbol id="dc-status" viewBox="0 0 24 24">
+<circle cx="12" cy="12" r="9" stroke-dasharray="9 4"/>
+<circle cx="12" cy="12" r="4"/>
+</symbol>
+<symbol id="dc-phone" viewBox="0 0 24 24">
+<path d="M5 3h4l2 5-3 2c1.5 3 3 4.5 6 6l2-3 5 2v4c0 1-1 2-2 2C10 21 3 14 3 5c0-1 1-2 2-2Z"/>
+</symbol>
+<symbol id="dc-settings" viewBox="0 0 24 24">
+<circle cx="12" cy="12" r="3"/>
+<path d="M10 2h4l.8 3 2 .9 2.7-1.5 2 3.5-2 2.2v3.8l2 2.2-2 3.5-2.7-1.5-2 .9L14 22h-4l-.8-3-2-.9-2.7 1.5-2-3.5 2-2.2v-3.8l-2-2.2 2-3.5 2.7 1.5 2-.9Z"/>
+</symbol>
+<symbol id="dc-new" viewBox="0 0 24 24">
+<path d="M12 5H5v14h14v-7M13 11l7-7 2 2-7 7-4 1 2-3Z"/>
+</symbol>
+<symbol id="dc-back" viewBox="0 0 24 24">
+<path d="m15 5-7 7 7 7"/>
+</symbol>
+<symbol id="dc-video" viewBox="0 0 24 24">
+<rect x="3" y="6" width="13" height="12" rx="2"/>
+<path d="m16 10 5-3v10l-5-3"/>
+</symbol>
+<symbol id="dc-more" viewBox="0 0 24 24">
+<circle cx="12" cy="5" r="1"/>
+<circle cx="12" cy="12" r="1"/>
+<circle cx="12" cy="19" r="1"/>
+</symbol>
+<symbol id="dc-attach" viewBox="0 0 24 24">
+<path d="m8 13 7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7l10-10"/>
+</symbol>
+<symbol id="dc-mic" viewBox="0 0 24 24">
+<rect x="9" y="2" width="6" height="13" rx="3"/>
+<path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>
+</symbol>
+<symbol id="dc-send" viewBox="0 0 24 24">
+<path d="m3 3 19 9-19 9 3-9-3-9Zm3 9h16"/>
+</symbol>
+<symbol id="dc-smile" viewBox="0 0 24 24">
+<circle cx="12" cy="12" r="9"/>
+<path d="M8 14c2 3 6 3 8 0M8 9h.1M16 9h.1"/>
+</symbol>
+<symbol id="dc-stop" viewBox="0 0 24 24">
+<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>
+</symbol>
+<symbol id="dc-close" viewBox="0 0 24 24">
+<path d="m6 6 12 12M18 6 6 18"/>
+</symbol>
+<symbol id="dc-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+<symbol id="dc-check-double" viewBox="0 0 24 24"><path d="m2 12 5 5L18 6m-6 11L23 6"/></symbol>
+<symbol id="dc-clock" viewBox="0 0 24 24"><path d="M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0"/></symbol>
+<symbol id="dc-pin" viewBox="0 0 24 24"><path d="m16 3 5 5-4 2-3 5-3 1-3-3 1-3 5-3 2-4ZM9 15l-6 6"/></symbol>
+<symbol id="dc-bell-off" viewBox="0 0 24 24"><path d="M9 18h6m-3 3h.01M4 4l16 16M9 5a6 6 0 0 1 9 5v4m-12-3v4l-2 3h12"/></symbol>
+<symbol id="dc-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></symbol>
+<symbol id="dc-copy" viewBox="0 0 24 24"><path d="M8 8h13v13H8zM5 16H3V3h13v2"/></symbol>
+<symbol id="dc-forward" viewBox="0 0 24 24"><path d="m15 5 7 7-7 7v-5C6 14 4 16 2 20c0-9 5-13 13-13V5Z"/></symbol>
+<symbol id="dc-reply" viewBox="0 0 24 24"><path d="M9 5 2 12l7 7v-5c8 0 11 2 13 6 0-9-5-13-13-13V5Z"/></symbol>
+<symbol id="dc-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></symbol>
+<symbol id="dc-edit" viewBox="0 0 24 24"><path d="m4 16 12-12 4 4L8 20H4v-4Zm10-10 4 4"/></symbol>
+<symbol id="dc-camera" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0"/></symbol>
+<symbol id="dc-image" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM3 17l6-6 5 5 3-3 4 4M16 8h.01"/></symbol>
+<symbol id="dc-file" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M8 13h8m-8 4h8"/></symbol>
+<symbol id="dc-headphones" viewBox="0 0 24 24"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 13h4v7H3zm14 0h4v7h-4z"/></symbol>
+<symbol id="dc-play" viewBox="0 0 24 24"><path d="m8 4 13 8-13 8z"/></symbol>
+<symbol id="dc-pause" viewBox="0 0 24 24"><path d="M8 4v16M16 4v16"/></symbol>
+<symbol id="dc-lock" viewBox="0 0 24 24"><path d="M5 10h14v11H5zm3 0V6a4 4 0 0 1 8 0v4"/></symbol>
+<symbol id="dc-search" viewBox="0 0 24 24"><path d="M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0"/></symbol>
+<symbol id="dc-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></symbol>
+<symbol id="dc-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+<symbol id="dc-switch-camera" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3zM8 13h8m-3-3 3 3-3 3"/></symbol>
+<symbol id="dc-speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q5 4 0 8m3-11q8 7 0 14"/></symbol>
+<symbol id="dc-mic-off" viewBox="0 0 24 24"><path d="M3 3l18 18M9 9v4a3 3 0 0 0 4 3m2-5V5a3 3 0 0 0-5-2M5 12a7 7 0 0 0 12 5m-5 2v3"/></symbol>
+<symbol id="dc-hang" viewBox="0 0 24 24"><path d="M2 15q10-12 20 0l-4 4-4-3v-3h-4v3l-4 3z"/></symbol>
+<symbol id="dc-radio" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0"/></symbol>
+<symbol id="dc-radio-checked" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0m-13 0 3 3 5-6"/></symbol>
+<symbol id="dc-chevron-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="dc-devices" viewBox="0 0 24 24"><path d="M2 3h15v12H2zm4 16h7m5-10h4v13h-4z"/></symbol>
+<symbol id="dc-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18h2a2 2 0 0 0 1-4c-1-1 0-2 2-2h2a3 3 0 0 0 2-3 9 9 0 0 0-9-9ZM7 10h.01M10 6h.01M15 7h.01"/></symbol>
+<symbol id="dc-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+<symbol id="dc-logout" viewBox="0 0 24 24"><path d="M10 3H3v18h7m0-9h12m-5-5 5 5-5 5"/></symbol>
+<symbol id="dc-users" viewBox="0 0 24 24"><path d="M16 21v-3c0-5-14-5-14 0v3m14-7c4 0 6 2 6 5v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0m4-4a4 4 0 0 1 0 8"/></symbol>
+<symbol id="dc-user-plus" viewBox="0 0 24 24"><path d="M15 21v-3c0-5-13-5-13 0v3m11-14a4 4 0 1 1-8 0 4 4 0 0 1 8 0m6 0v8m-4-4h8"/></symbol>
+<symbol id="dc-link" viewBox="0 0 24 24"><path d="m10 14 4-4m-6 6-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 0 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0"/></symbol>
+<symbol id="dc-info" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v6m0-10h.01"/></symbol>
+<symbol id="dc-flag" viewBox="0 0 24 24"><path d="M4 22V3h15l-3 5 3 5H4"/></symbol>
+<symbol id="dc-poll" viewBox="0 0 24 24"><path d="M3 21V3m0 18h18M7 17v-5m5 5V6m5 11V9"/></symbol>
+</svg>
+<main class="gallery-content"><h1>DeltaChat · Galeria UI-1</h1><p class="muted">Amostras estáticas para desenvolvimento. Não é uma tela de produção.</p><section class="settings-card"><button class="settings-profile"><span class="avatar avatar-1">AL</span><div class="rowbody"><b>Alice</b><p class="muted">@alice</p></div></button><button class="settings-row"><svg class="dc-icon"><use href="#dc-devices"/></svg> Aparelhos conectados</button><button class="settings-row"><svg class="dc-icon"><use href="#dc-lock"/></svg> Contatos bloqueados</button></section><section class="settings-card"><h2>Conversas</h2><div class="row"><span class="avatar avatar-2">BR</span><div class="rowbody"><div class="rowtitle">Bruno<small>09:41</small></div><small>Bom dia!</small></div><span class="unread">2</span></div><div class="row"><span class="avatar avatar-3">TV</span><div class="rowbody"><div class="rowtitle">Equipe DeltaTV</div><small>Enquete: Reunião</small></div></div></section><section class="settings-card"><h2>Componentes</h2><article class="bubble"><p>Mensagem recebida</p><div class="meta">09:41</div></article><article class="bubble mine"><p>Mensagem enviada</p><div class="meta">09:42 <span class="ticks read"><svg class="dc-icon"><use href="#dc-check-double"/></svg></span></div></article><div class="restricted-composer">Somente administradores podem enviar mensagens</div><span class="group-role">Dono</span> <span class="group-role">Administrador</span></section><section class="settings-card"><h2>Confirmação destrutiva</h2><p>O conteúdo será removido da conversa.</p><button class="soft">Cancelar</button> <button class="soft danger">Apagar</button></section><section class="settings-card"><h2>Ícones</h2><div class="gallery-icons"><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-chat"/></svg><small>chat</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-status"/></svg><small>status</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-phone"/></svg><small>phone</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-settings"/></svg><small>settings</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-new"/></svg><small>new</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-back"/></svg><small>back</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-video"/></svg><small>video</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-more"/></svg><small>more</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-attach"/></svg><small>attach</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-mic"/></svg><small>mic</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-send"/></svg><small>send</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-smile"/></svg><small>smile</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-stop"/></svg><small>stop</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-close"/></svg><small>close</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-check"/></svg><small>check</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-check-double"/></svg><small>check-double</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-clock"/></svg><small>clock</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-pin"/></svg><small>pin</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-bell-off"/></svg><small>bell-off</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-trash"/></svg><small>trash</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-copy"/></svg><small>copy</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-forward"/></svg><small>forward</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-reply"/></svg><small>reply</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-star"/></svg><small>star</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-edit"/></svg><small>edit</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-camera"/></svg><small>camera</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-image"/></svg><small>image</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-file"/></svg><small>file</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-headphones"/></svg><small>headphones</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-play"/></svg><small>play</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-pause"/></svg><small>pause</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-lock"/></svg><small>lock</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-search"/></svg><small>search</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-filter"/></svg><small>filter</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-plus"/></svg><small>plus</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-switch-camera"/></svg><small>switch-camera</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-speaker"/></svg><small>speaker</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-mic-off"/></svg><small>mic-off</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-hang"/></svg><small>hang</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-radio"/></svg><small>radio</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-radio-checked"/></svg><small>radio-checked</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-chevron-right"/></svg><small>chevron-right</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-devices"/></svg><small>devices</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-palette"/></svg><small>palette</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-download"/></svg><small>download</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-logout"/></svg><small>logout</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-users"/></svg><small>users</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-user-plus"/></svg><small>user-plus</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-link"/></svg><small>link</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-info"/></svg><small>info</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-flag"/></svg><small>flag</small></span><span><svg class="dc-icon" viewBox="0 0 24 24"><use href="#dc-poll"/></svg><small>poll</small></span></div></section></main></body></html>
