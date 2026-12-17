@@ -29,6 +29,15 @@ Acrescente no `.env`:
 Instale o backend novo, rode `npm run db:migrate` e reinicie com `--update-env`.
 Depois publique o painel Revenda Pro e o painel de admin novos.
 
+## 3. Conferir
+
+Na pasta do backend:
+
+    node scripts/testar-chat-suporte.mjs
+
+Tem de responder `OK`. Se falhar, ele diz o motivo. No log do DeltaChat (`pm2 logs deltachat --lines 20 --nostream`) deve aparecer `Suporte Revenda Pro: ligado`.
+Se aparecer `desligado` mesmo com a chave no `.env`, o seu PM2 não lê esse arquivo: coloque `SUPPORT_SECRET` no mesmo lugar onde está `BREVO_API_KEY` (ecosystem) e reinicie com `--update-env`.
+
 ## Como funciona
 
 - Cada chamado vira um grupo "Chamado #N". Revenda e atendente entram por um link de uso único (vale 60 segundos).
