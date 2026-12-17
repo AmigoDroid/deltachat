@@ -162,6 +162,13 @@ function renderChat() { discardVoicePreview(); const el = $('#chat'), c = curren
 function updateComposer() { const d=$('#draft'); if(!d)return; const hasText=!!d.value.trim(), send=$('[data-action="send"]'), mic=$('[data-action="record"]'), cam=$('.compose-box [data-action="camera"]'); if(send) send.hidden=!!record||!hasText; if(mic) mic.hidden=hasText&&!record; if(cam) cam.hidden=hasText; }
 function renderReply() { const el = $('#replybar'); if (!el)
     return; el.hidden = !reply; el.innerHTML = reply ? `<div class="ellipsis">Respondendo: ${esc(summary(reply))}</div>${button('', 'replycancel', 'icon', 'Cancelar resposta', 'close')}` : ''; }
+// Chamado de suporte: cada balão diz quem escreveu e de que lado está (suporte ou revenda), inclusive os seus.
+const isSupportChat = c => !!c?.users?.some(u => u.username?.startsWith('sup_'));
+function senderLabel(c, m, mine) {
+    if (!isSupportChat(c)) return m.sender_name;
+    const role = c.users.find(u => u.id === m.sender)?.role === 'admin' ? 'Suporte' : 'Revenda';
+    return `${mine ? 'Você' : m.sender_name || role} · ${role}`;
+}
 function renderMessages(bottom = false) { const el = $('#messages'); if (!el)
     return; const oldHeight = el.scrollHeight, oldTop = el.scrollTop, near = oldHeight - oldTop - el.clientHeight < 100; let prev = '', previousSender = null, unreadShown=false; const c = currentChat(); const visible = mergePending(messages,[...pending.values()].filter(m=>m.chat_id===current)).filter(m=>!chatQuery||String(m.body||'').toLowerCase().includes(chatQuery.toLowerCase())); const markup = (moreHistory && messages.length >= 50 ? '<div data-key="older" class="older-wrap">'+button('Carregar anteriores', 'older', 'soft')+'</div>' : '') + visible.map(m => { const d = day(m.created), date = d !== prev ? `<div class="day" data-key="day:${esc(d)}">${esc(d)}</div>` : ''; const grouped = !date && previousSender === m.sender; previousSender=m.sender; prev = d; const unread = !unreadShown && unreadBoundary && m.seq>unreadBoundary && m.sender!==me.id && !m.pending ? (unreadShown=true,'<div class="unread-divider" data-key="unread">Mensagens não lidas</div>') : ''; const mine = m.sender === me.id, others = receipts.filter(r => r.user_id !== me.id && m.seq>(r.joined_seq||0)), seen = others.length && others.every(r => r.read_seq >= m.seq), got = others.length && others.every(r => r.delivered_seq >= m.seq), quoted = messages.find(x => x.id === m.reply_to); let content = ''; if (m.deleted)
     content = '<p class="muted">Mensagem apagada</p>';
@@ -183,7 +190,7 @@ else {
         content += `<div class="poll"><b>${esc(m.body)}</b><small>Escolha uma opção</small>${m.poll.options.map(o=>`<button type="button" class="poll-option ${m.poll.selected===o.idx?'selected':''}" data-action="vote:${m.id}:${o.idx}"><span>${icon(m.poll.selected===o.idx?'radio-checked':'radio')} ${esc(o.label)}</span><small>${o.votes} voto(s)</small><progress max="${total||1}" value="${o.votes}"></progress></button>`).join('')}<small>${total} voto(s)</small></div>`;
     } else if (m.body)
         content += `<p class="${m.kind === 'sticker' && !m.upload_id ? 'sticker' : ''}">${formatMessage(m.body)}</p>`;
-} return `${date}${unread}<article class="bubble ${mine ? 'mine' : ''} ${grouped && !unread ? 'grouped' : 'first-bubble'} ${m.upload_id && !m.deleted && (m.kind === 'image' || m.kind === 'video') ? (m.body ? 'has-media' : 'has-media media-only') : ''}" data-key="message:${esc(m.id)}" data-message="${esc(m.id)}">${!m.pending ? button('', 'message:' + m.id, 'msgmenu', 'Opções da mensagem', 'more') : ''}${c?.kind === 'group' && !mine && (!grouped || unread) ? `<div class="sender sender-${avatarPalette({id:m.sender})}">${esc(m.sender_name)}</div>` : ''}${m.reply_to && !m.deleted ? `<button class="replyquote" data-action="quote:${m.reply_to}">${esc(quoted ? summary(quoted) : 'Mensagem anterior')}</button>` : ''}${content}<div class="meta">${m.starred ? icon('star') : ''}${m.edited ? 'editada · ' : ''}${time(m.created)} ${m.pending ? (m.failed ? button('Falhou · reenviar','retry:'+m.id,'retry') : `<span aria-label="Enviando">${icon('clock')}</span>`) : mine ? `<span class="ticks ${seen ? 'read' : ''}">${icon(seen || got ? 'check-double' : 'check')}</span>` : ''}</div>${m.reactions?.length ? `<div class="reaction">${reactionMarkup(m.reactions)}</div>` : ''}</article>`; }).join(''); syncRows(el, markup || '<div class="empty" data-key="empty"><div><img src="/logo.svg" alt=""><p>Nenhuma mensagem</p></div></div>',{newKeys:liveNewKeys}); liveNewKeys.clear(); if (bottom || near) el.scrollTop=el.scrollHeight; else el.scrollTop=oldTop; bindVoice(el); }
+} return `${date}${unread}<article class="bubble ${mine ? 'mine' : ''} ${grouped && !unread ? 'grouped' : 'first-bubble'} ${m.upload_id && !m.deleted && (m.kind === 'image' || m.kind === 'video') ? (m.body ? 'has-media' : 'has-media media-only') : ''}" data-key="message:${esc(m.id)}" data-message="${esc(m.id)}">${!m.pending ? button('', 'message:' + m.id, 'msgmenu', 'Opções da mensagem', 'more') : ''}${c?.kind === 'group' && (!mine || isSupportChat(c)) && (!grouped || unread) ? `<div class="sender sender-${avatarPalette({id:m.sender})}">${esc(senderLabel(c, m, mine))}</div>` : ''}${m.reply_to && !m.deleted ? `<button class="replyquote" data-action="quote:${m.reply_to}">${esc(quoted ? summary(quoted) : 'Mensagem anterior')}</button>` : ''}${content}<div class="meta">${m.starred ? icon('star') : ''}${m.edited ? 'editada · ' : ''}${time(m.created)} ${m.pending ? (m.failed ? button('Falhou · reenviar','retry:'+m.id,'retry') : `<span aria-label="Enviando">${icon('clock')}</span>`) : mine ? `<span class="ticks ${seen ? 'read' : ''}">${icon(seen || got ? 'check-double' : 'check')}</span>` : ''}</div>${m.reactions?.length ? `<div class="reaction">${reactionMarkup(m.reactions)}</div>` : ''}</article>`; }).join(''); syncRows(el, markup || '<div class="empty" data-key="empty"><div><img src="/logo.svg" alt=""><p>Nenhuma mensagem</p></div></div>',{newKeys:liveNewKeys}); liveNewKeys.clear(); if (bottom || near) el.scrollTop=el.scrollHeight; else el.scrollTop=oldTop; bindVoice(el); }
 async function refreshChats() { chats = await api('/chats'); const cue=liveFeedback.observe(chats,me?.id,current); if(cue)playSound(cue); listLoading=false; for(const id of selectedChats)if(!chats.some(c=>c.id===id))selectedChats.delete(id); if (current && !currentChat()) {
     current = null;
     messages = [];
@@ -817,3 +824,15 @@ window.addEventListener('offline', () => { if (!me) {
 } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden)
     checkServer(); });
+// O navegador tem uma sessão só. Se outra conta entrou em outra aba (ex.: abrir o chamado como suporte e como
+// revenda no mesmo navegador), esta aba recarrega em vez de continuar enviando com o nome errado.
+async function checkAccount() {
+    const id = me?.id;
+    if (!id || document.hidden) return;
+    try {
+        const r = await api('/me'), now = (r.user || r).id;
+        if (now && me?.id === id && now !== id) location.reload();
+    } catch { /* sem sessão: o fluxo normal já trata */ }
+}
+addEventListener('focus', checkAccount);
+document.addEventListener('visibilitychange', checkAccount);
