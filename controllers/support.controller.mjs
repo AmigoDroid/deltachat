@@ -20,6 +20,13 @@ import { rate } from '../middlewares/rate-limit.mjs';
 const ID = /^[a-zA-Z0-9:_-]{3,80}$/;
 const LINK_TTL_MS = 60_000;
 
+// Só o backend do DeltaTV, na mesma máquina: quem vem pela internet passa pelo nginx, que muda o Host e põe o IP real.
+function fromThisServer(req) {
+    return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
+        && !req.headers['x-real-ip'] && !req.headers['x-forwarded-for']
+        && /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.host || '');
+}
+
 function trusted(req) {
     const given = Buffer.from(String(req.headers.authorization || ''));
     const wanted = Buffer.from('Bearer ' + supportSecret);
@@ -50,7 +57,7 @@ async function externalUser(person) {
 export async function supportController({ req, res, url, path, method, ip }) {
     if (!supportSecret)
         return false;
-    if (path === '/api/integration/support' && method === 'POST') {
+    if (path === '/api/integration/support' && method === 'POST' && fromThisServer(req)) {
         if (!trusted(req))
             fail(401, 'Não autorizado');
         const b = await body(req), ticket = clean(b.ticket, 64), title = clean(b.title, 80) || 'Suporte';

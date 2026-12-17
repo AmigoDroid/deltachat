@@ -6,11 +6,12 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from 'node:net';
 import {randomUUID} from 'node:crypto';
+import {supportSecret} from '../config/env.mjs';
 
 test('suporte: conversa por chamado, link de uso único e conta isolada', async t => {
   const probe = createServer(); await new Promise(r => probe.listen(0, '127.0.0.1', r)); const port = probe.address().port; await new Promise(r => probe.close(r));
-  const origin = `http://127.0.0.1:${port}`, dir = await mkdtemp(join(tmpdir(), 'deltachat-support-')), secret = 'x'.repeat(40);
-  const proc = spawn(process.execPath, ['server.mjs'], {cwd: new URL('..', import.meta.url), env: {...process.env, HOST: '127.0.0.1', PORT: String(port), PUBLIC_ORIGIN: origin, DATA_DIR: dir, DEV_EMAIL: '1', SUPPORT_SECRET: secret}, stdio: ['ignore', 'pipe', 'pipe']});
+  const origin = `http://127.0.0.1:${port}`, dir = await mkdtemp(join(tmpdir(), 'deltachat-support-')), secret = supportSecret;
+  const proc = spawn(process.execPath, ['server.mjs'], {cwd: new URL('..', import.meta.url), env: {...process.env, HOST: '127.0.0.1', PORT: String(port), PUBLIC_ORIGIN: origin, DATA_DIR: dir, DEV_EMAIL: '1'}, stdio: ['ignore', 'pipe', 'pipe']});
   let logs = ''; proc.stdout.on('data', b => logs += b); proc.stderr.on('data', b => logs += b);
   t.after(async () => { proc.kill(); await new Promise(r => proc.once('close', r)); await rm(dir, {recursive: true, force: true}); });
   for (let i = 0; i < 100 && !logs.includes('DeltaChat 127.0.0.1:'); i++) await new Promise(r => setTimeout(r, 50));
@@ -22,6 +23,9 @@ test('suporte: conversa por chamado, link de uso único e conta isolada', async 
   const reseller = {id: 'partner:abc', name: 'Revenda Lesada'}, agent = {id: 'admin:xyz', name: 'Atendente'};
   const payload = {ticket: 'ticket-1', title: 'Chamado 1', description: 'Meu master sumiu', requester: reseller};
   assert.equal((await open({...payload, viewer: reseller}, 'errado'.repeat(8))).status, 401);
+  // Pela internet (nginx põe o IP real) a rota não existe, mesmo com a chave.
+  const outside = await fetch(origin + '/api/integration/support', {method: 'POST', headers: {Authorization: 'Bearer ' + secret, 'X-Real-IP': '203.0.113.9', 'Content-Type': 'application/json'}, body: JSON.stringify({...payload, viewer: reseller})});
+  assert.ok([401, 404].includes(outside.status), 'recusado de fora: ' + outside.status);
   const first = await (await open({...payload, viewer: reseller})).json();
   const mine = await enter(first.url);
   assert.equal(mine.status, 302);
