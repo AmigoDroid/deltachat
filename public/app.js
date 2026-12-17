@@ -148,11 +148,12 @@ function renderSelection(){
 }
 function renderChatList() { const items = $('#items'); if (!items)
     return; const list = chats.filter(c => (filter === 'archived' ? c.archived : !c.archived) && (filter !== 'unread' || c.unread) && (filter !== 'groups' || c.kind === 'group') && (!search || (c.title + ' ' + (peer(c)?.username || '')).toLowerCase().includes(search.toLowerCase()))); syncRows(items, list.map(chatRow).join('') || (listLoading ? '<div data-key="loading" class="chat-skeleton" aria-label="Carregando conversas">'+ '<span></span>'.repeat(6)+'</div>' : '<div data-key="empty" class="empty"><div><img src="/logo.svg" alt=""><h2>Nenhuma conversa</h2><p>Encontre alguém para começar.</p></div></div>'), {reorder:!listLoading}); renderSelection(); }
+const participants = c => `${c.users.length} participante${c.users.length === 1 ? '' : 's'}`;
 function renderChat() { discardVoicePreview(); const el = $('#chat'), c = currentChat(); if (!el)
     return; if (!c) {
     el.innerHTML = `<div class="empty chat-empty"><div><img src="/logo.svg" alt=""><h2>DeltaChat</h2><p>Envie e receba mensagens com rapidez e privacidade.</p></div><small class="empty-lock">${icon('lock')} Suas mensagens pessoais são privadas</small></div>`;
     return;
-} const p = peer(c); el.innerHTML = `<header class="chathead">${button('', 'back', 'icon back', 'Voltar', 'back')}${cavatar(c)}<div class="rowbody" data-action="chatinfo"><div class="ellipsis"><b>${esc(c.title)}</b></div><small id="presence" class="${p?.online ? 'online' : ''}">${esc(c.kind === 'group' ? `${c.users.length} participantes` : p?.online ? 'online' : p?.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline')}</small></div>${c.kind === 'direct' ? button('', 'voicecall', 'icon', 'Chamada de áudio', 'phone') + button('', 'videocall', 'icon', 'Chamada de vídeo', 'video') : ''}${button('', 'chatmenu', 'icon', 'Menu da conversa', 'more')}</header><div id="pinnedBanner" class="pinned-banner" hidden></div><div id="chatSearch" class="chat-search" hidden><input id="messageSearch" placeholder="Buscar no histórico carregado" aria-label="Buscar mensagens"><button data-action="searchclose">Fechar</button></div><div id="messages" class="messagearea"><div class="chat-skeleton" aria-label="Carregando mensagens"><span></span><span></span><span></span></div></div><button id="jumpLatest" class="jump-latest" data-action="latest" hidden aria-label="Última mensagem">↓</button><div id="replybar" class="replybar" hidden></div><div class="compose"><div class="compose-box">${button('', 'stickers', 'icon', 'Figurinhas e emojis', 'smile')}<textarea id="draft" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>${button('', 'attach', 'icon', 'Anexar arquivo', 'attach')}${button('', 'camera', 'icon', 'Tirar foto', 'camera')}</div>${button('', 'record', 'primary compose-action', 'Gravar áudio', 'mic')}${button('', 'send', 'primary compose-action', 'Enviar', 'send')}</div><section id="emojiPanel" class="emoji-panel" hidden aria-label="Emojis e figurinhas"></section>`; $('#draft').value = localGet('draft:'+me.id+':'+current,''); $('#draft').oninput = e => { localSet('draft:'+me.id+':'+current,e.target.value); updateComposer(); const d = e.target; d.style.height = 'auto'; d.style.height = Math.min(d.scrollHeight, 110) + 'px'; if (Date.now() - lastTyping > 2500) {
+} const p = peer(c); el.innerHTML = `<header class="chathead">${button('', 'back', 'icon back', 'Voltar', 'back')}${cavatar(c)}<div class="rowbody" data-action="chatinfo"><div class="ellipsis"><b>${esc(c.title)}</b></div><small id="presence" class="${p?.online ? 'online' : ''}">${esc(c.kind === 'group' ? participants(c) : p?.online ? 'online' : p?.last_seen ? 'visto ' + day(p.last_seen) + ' ' + time(p.last_seen) : 'offline')}</small></div>${c.kind === 'direct' ? button('', 'voicecall', 'icon', 'Chamada de áudio', 'phone') + button('', 'videocall', 'icon', 'Chamada de vídeo', 'video') : ''}${button('', 'chatmenu', 'icon', 'Menu da conversa', 'more')}</header><div id="pinnedBanner" class="pinned-banner" hidden></div><div id="chatSearch" class="chat-search" hidden><input id="messageSearch" placeholder="Buscar no histórico carregado" aria-label="Buscar mensagens"><button data-action="searchclose">Fechar</button></div><div id="messages" class="messagearea"><div class="chat-skeleton" aria-label="Carregando mensagens"><span></span><span></span><span></span></div></div><button id="jumpLatest" class="jump-latest" data-action="latest" hidden aria-label="Última mensagem">↓</button><div id="replybar" class="replybar" hidden></div><div class="compose"><div class="compose-box">${button('', 'stickers', 'icon', 'Figurinhas e emojis', 'smile')}<textarea id="draft" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>${button('', 'attach', 'icon', 'Anexar arquivo', 'attach')}${button('', 'camera', 'icon', 'Tirar foto', 'camera')}</div>${button('', 'record', 'primary compose-action', 'Gravar áudio', 'mic')}${button('', 'send', 'primary compose-action', 'Enviar', 'send')}</div><section id="emojiPanel" class="emoji-panel" hidden aria-label="Emojis e figurinhas"></section>`; $('#draft').value = localGet('draft:'+me.id+':'+current,''); $('#draft').oninput = e => { localSet('draft:'+me.id+':'+current,e.target.value); updateComposer(); const d = e.target; d.style.height = 'auto'; d.style.height = Math.min(d.scrollHeight, 110) + 'px'; if (Date.now() - lastTyping > 2500) {
     lastTyping = Date.now();
     go(() => api('/chats/' + current + '/typing', 'POST', {}));
 } }; $('#draft').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) {
@@ -162,11 +163,15 @@ function renderChat() { discardVoicePreview(); const el = $('#chat'), c = curren
 function updateComposer() { const d=$('#draft'); if(!d)return; const hasText=!!d.value.trim(), send=$('[data-action="send"]'), mic=$('[data-action="record"]'), cam=$('.compose-box [data-action="camera"]'); if(send) send.hidden=!!record||!hasText; if(mic) mic.hidden=hasText&&!record; if(cam) cam.hidden=hasText; }
 function renderReply() { const el = $('#replybar'); if (!el)
     return; el.hidden = !reply; el.innerHTML = reply ? `<div class="ellipsis">Respondendo: ${esc(summary(reply))}</div>${button('', 'replycancel', 'icon', 'Cancelar resposta', 'close')}` : ''; }
+// Aberto dentro de um painel (janela do suporte): mostra só a conversa.
+const embedded = window.self !== window.top;
+if (embedded) document.documentElement.classList.add('embed');
 // Chamado de suporte: cada balão diz quem escreveu e de que lado está (suporte ou revenda), inclusive os seus.
 const isSupportChat = c => !!c?.users?.some(u => u.username?.startsWith('sup_'));
 function senderLabel(c, m, mine) {
     if (!isSupportChat(c)) return m.sender_name;
     const role = c.users.find(u => u.id === m.sender)?.role === 'admin' ? 'Suporte' : 'Revenda';
+    if (!mine && m.sender_name?.startsWith(role)) return m.sender_name; // "Suporte · Ana" já diz o papel
     return `${mine ? 'Você' : m.sender_name || role} · ${role}`;
 }
 function renderMessages(bottom = false) { const el = $('#messages'); if (!el)
@@ -237,15 +242,23 @@ async function openChat(id) { if(record||startingRecord) throw Error('Finalize a
     await refreshChats(); shell(); try{await fetchMessages(true);}finally{if(current===id&&chatLoading){chatLoading=false;renderMessages(true);}} if(savedScroll!==undefined&&$('#messages')) $('#messages').scrollTop=savedScroll; }
 function scheduleRefresh(msg = false) { refreshMessagesPending ||= msg; clearTimeout(refreshTimer); refreshTimer = setTimeout(() => go(async () => { const fetch = refreshMessagesPending; refreshMessagesPending = false; await refreshChats(); if (current && fetch)
     await fetchMessages(); }), 110); }
+// Devolve a linha de baixo do título ao que era antes do "digitando…" (vale também para grupos).
+function clearTyping() {
+    const p = $('#presence'), c = currentChat();
+    clearTimeout(typingTimer);
+    if (!p || !p.dataset.typing) return;
+    delete p.dataset.typing;
+    if (c?.kind === 'group') p.textContent = participants(c);
+    scheduleRefresh();
+}
 function connect() { events?.close(); events = new EventSource('/api/events'); events.onopen = () => { liveFeedback.reset(); liveEventIds.clear(); liveNewKeys.clear(); online = true; renderConnection(); scheduleRefresh(true); }; events.onerror = () => { liveFeedback.reset(); liveEventIds.clear(); liveNewKeys.clear(); online = false; renderConnection(); }; events.onmessage = e => { const d = JSON.parse(e.data); if(d.type==='message'&&!document.hidden){liveFeedback.event(d.chat_id,d.message_id);if(d.message_id){liveEventIds.add(d.message_id);if(liveEventIds.size>200)liveEventIds.delete(liveEventIds.values().next().value);}} if (d.type.startsWith('call:'))
-    return go(() => callEvent(d)); if(d.type==='typing'){ const stamp=Date.now(); typingChats.set(d.chat_id,stamp); if(tab==='chats')renderChatList(); setTimeout(()=>{if(typingChats.get(d.chat_id)===stamp){typingChats.delete(d.chat_id);if(tab==='chats')renderChatList();}},3000); } if (d.type === 'typing' && d.chat_id === current && $('#presence')) {
+    return go(() => callEvent(d)); if(d.type==='message'){ typingChats.delete(d.chat_id); if(d.chat_id===current) clearTyping(); } if(d.type==='typing'){ const stamp=Date.now(); typingChats.set(d.chat_id,stamp); if(tab==='chats')renderChatList(); setTimeout(()=>{if(typingChats.get(d.chat_id)===stamp){typingChats.delete(d.chat_id);if(tab==='chats')renderChatList();}},3000); } if (d.type === 'typing' && d.chat_id === current && $('#presence')) {
     const p = $('#presence');
     p.dataset.typing = '1';
     p.textContent = d.name + ' digitando…'; p.insertAdjacentHTML('beforeend',typingDots);
     clearTimeout(typingTimer);
     typingTimer = setTimeout(() => { if ($('#presence') === p) {
-        delete p.dataset.typing;
-        scheduleRefresh();
+        clearTyping();
     } }, 3000);
     return;
 } if (d.type === 'receipt') {
@@ -847,7 +860,10 @@ async function checkAccount() {
     if (!id || document.hidden) return;
     try {
         const r = await api('/me'), now = (r.user || r).id;
-        if (now && me?.id === id && now !== id) location.reload();
+        if (!now || me?.id !== id || now === id) return;
+        if (!embedded) return location.reload();
+        events?.close(); me = null;
+        app.innerHTML = '<div class="empty"><div><p>Outra conta entrou no DeltaChat neste navegador. Feche esta janela e abra a conversa de novo.</p></div></div>';
     } catch { /* sem sessão: o fluxo normal já trata */ }
 }
 addEventListener('focus', checkAccount);
