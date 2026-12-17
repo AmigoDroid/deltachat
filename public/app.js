@@ -262,8 +262,8 @@ else if (d.type === 'presence')
 else if (d.type === 'status' && tab === 'status')
     renderSidebar(); }; }
 function start() { listLoading=true; chatLoading=false; selectedChats.clear(); const joinCode=new URLSearchParams(location.hash.slice(1)).get('join'); if(joinCode&&/^[a-f0-9]{48}$/.test(joinCode)){history.replaceState(null,'',location.pathname);setTimeout(()=>joinGroup(joinCode),0);} pending.clear(); scrolls.clear(); typingChats.clear(); tab = 'chats'; current = null; chats = []; messages = []; delivered.clear(); shell(); connect(); window.DeltaNative?.authenticated(); const openId=new URLSearchParams(location.hash.slice(1)).get('chat'); if(openId&&/^[a-f0-9-]{36}$/.test(openId)){history.replaceState(null,'',location.pathname);go(async()=>{await refreshChats();await openChat(openId);});} else go(refreshChats); }
-async function send(kind, body = '', upload_id = null) {
-    const cid=current; if(!cid) throw Error('Abra uma conversa');
+async function send(kind, body = '', upload_id = null, cid = current) {
+    if(cid!==current) reply=null; if(!cid) throw Error('Abra uma conversa');
     const id=uuid(), item={id,client_id:id,chat_id:cid,sender:me.id,kind,body,upload_id,reply_to:reply?.id||null,created:Date.now(),pending:true};
     pending.set(id,item); liveNewKeys.add('message:'+id); playSound('send',{muted:currentChat()?.muted}); reply=null; renderReply(); renderMessages(true); await transmit(item);
 }
@@ -357,6 +357,23 @@ function previewFiles(files,kind,cid) {
 }
 let voicePreviewUrl=null, voicePreviewAbort=null;
 function discardVoicePreview(){voicePreviewAbort?.abort();voicePreviewAbort=null;if(voicePreviewUrl)URL.revokeObjectURL(voicePreviewUrl);voicePreviewUrl=null;$('#voicePreview')?.remove();}
+async function sendVoiceFile(f, cid, owner) {
+    toast('Enviando áudio…');
+    try {
+        const u=await upload(f);
+        if(me?.id===owner) await send('audio','',u.id,cid);
+    } catch(e) {
+        if(current===cid&&me?.id===owner) showVoiceRetry(f,cid,owner);
+        throw e;
+    }
+}
+function showVoiceRetry(f, cid, owner) {
+    discardVoicePreview();const url=voicePreviewUrl=URL.createObjectURL(f);const controller=voicePreviewAbort=new AbortController();
+    $('.compose')?.insertAdjacentHTML('beforebegin',`<div id="voicePreview" class="inline-voice"><button id="discardVoice" aria-label="Descartar áudio">${icon('trash')}</button><audio controls src="${url}"></audio><button id="sendVoice" class="primary" aria-label="Enviar áudio">${icon('send')}</button></div>`);
+    if(!$('#voicePreview'))return;
+    $('#discardVoice').onclick=discardVoicePreview;
+    $('#sendVoice').onclick=()=>go(async()=>{const b=$('#sendVoice');b.disabled=true;try{const u=await upload(f,{signal:controller.signal});if(current===cid&&me?.id===owner&&b.isConnected){discardVoicePreview();await send('audio','',u.id,cid);}}finally{if(b.isConnected)b.disabled=false;}});
+}
 function recordWave(stream, target) {
     const c=audioContext(); if(!target||!c||c.state!=='running')return ()=>{};
     let source, analyser, timer;
@@ -382,17 +399,16 @@ async function toggleRecord() {
     const clock=()=>{const b=$('#recordTime');if(b)b.textContent=duration((Date.now()-state.start)/1000);};
     const limit=setTimeout(()=>{if(rec.state==='recording')rec.stop();},300000), tick=setInterval(clock,250);
     rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-    rec.onstop=()=>{state.stopWave?.();clearTimeout(limit);clearInterval(tick);stream.getTracks().forEach(t=>t.stop());record=null;playSound(state.cancelled?'record-cancel':'record-stop',{muted:currentChat()?.muted});$('#recordBar')?.remove();const b=$('[data-action="record"]');if(b)b.innerHTML=icon('mic');updateComposer();
-        if(state.cancelled||current!==cid||me?.id!==owner||!chunks.length)return;
+    rec.onstop=()=>{state.stopWave?.();const tooShort=!state.cancelled&&Date.now()-state.start<700;if(tooShort)state.cancelled=true;clearTimeout(limit);clearInterval(tick);stream.getTracks().forEach(t=>t.stop());record=null;playSound(state.cancelled?'record-cancel':'record-stop',{muted:currentChat()?.muted});$('#recordBar')?.remove();$('.compose')?.classList.remove('recording');const b=$('[data-action="record"]');if(b){b.innerHTML=icon('mic');b.setAttribute('aria-label','Gravar áudio');}if(tooShort)toast('Áudio curto demais');updateComposer();
+        if(state.cancelled||me?.id!==owner||!chunks.length)return;
         const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'}), f=new File([blob],'audio.'+(blob.type.includes('mp4')?'m4a':'webm'),{type:blob.type.split(';')[0]});
-        discardVoicePreview();const url=voicePreviewUrl=URL.createObjectURL(f);const controller=voicePreviewAbort=new AbortController();
-        $('.compose').insertAdjacentHTML('beforebegin',`<div id="voicePreview" class="inline-voice"><button id="discardVoice" aria-label="Descartar áudio">${icon('trash')}</button><audio controls src="${url}"></audio><button id="sendVoice" class="primary" aria-label="Enviar áudio">${icon('send')}</button></div>`);
-        $('#discardVoice').onclick=discardVoicePreview;
-        $('#sendVoice').onclick=()=>go(async()=>{const b=$('#sendVoice');b.disabled=true;try{const u=await upload(f,{signal:controller.signal});if(current===cid&&me?.id===owner&&b.isConnected){discardVoicePreview();await send('audio','',u.id);}}finally{if(b.isConnected)b.disabled=false;}});
+        go(()=>sendVoiceFile(f,cid,owner));
     };
     rec.onerror=()=>{state.cancelled=true;if(rec.state!=='inactive')rec.stop();toast('Falha na gravação');};
-    rec.start();haptic('record');const b=$('[data-action="record"]');if(b)b.innerHTML=icon('stop');
-    $('.compose').insertAdjacentHTML('beforebegin',`<div class="recordbar" id="recordBar"><b>● <span id="recordTime">0:00</span></b><span class="record-wave" id="recordWave" aria-hidden="true">${' <i></i>'.repeat(16)}</span><span id="recordHint">Deslize para cancelar</span><button data-action="recordcancel">Cancelar</button><button data-action="record">Parar</button></div>`);
+    rec.start();haptic('record');const b=$('[data-action="record"]');if(b){b.innerHTML=icon('send');b.setAttribute('aria-label','Enviar áudio');}
+    const holding=!!micGesture&&!micGesture.ended&&!micGesture.locked;
+    $('.compose').classList.add('recording');
+    $('.compose').insertAdjacentHTML('afterbegin',`<div class="recordbar" id="recordBar"><button class="icon" data-action="recordcancel" aria-label="Cancelar áudio">${icon('trash')}</button><b>● <span id="recordTime">0:00</span></b><span class="record-wave" id="recordWave" aria-hidden="true">${' <i></i>'.repeat(24)}</span><span id="recordHint">${holding?'‹ Deslize para cancelar':''}</span></div>`);
     state.stopWave=recordWave(stream,$('#recordWave'));
     updateComposer();clock();if(micGesture?.ended&&!micGesture.locked){state.cancelled=micGesture.cancelled;rec.stop();}
 }
@@ -501,7 +517,7 @@ function renderProductChat() {
     banner.innerHTML=c.pinned_message ? `<button data-action="jumpmsg:${esc(c.pinned_message)}" class="row">${icon('pin')} ${esc(c.pinned_preview||'Mensagem fixada')}</button>${c.kind==='direct'||c.role==='admin'?button('Desafixar','unpinmsg','soft'):''}` : '';
     const restricted=c.kind==='group'&&c.admins_only&&c.role!=='admin';
     compose.querySelectorAll('button,textarea').forEach(el=>el.disabled=restricted);
-    compose.hidden=restricted; if(restricted){closeEmoji();discardVoicePreview();}
+    compose.hidden=restricted; if(restricted){closeEmoji();discardVoicePreview();if(record){record.cancelled=true;record.rec.stop();}}
     let notice=$('#restrictedComposer');
     if(!notice){notice=document.createElement('div');notice.id='restrictedComposer';notice.className='restricted-composer';notice.textContent='Somente administradores podem enviar mensagens';compose.after(notice);}
     notice.hidden=!restricted;
@@ -598,7 +614,7 @@ function initExperience() {
     let gesture=null, rowGesture=null, rowTimer, timer, suppressUntil=0, micTimer, micSuppress=0;
     document.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||!e.target.closest('.compose [data-action="record"]')||record||startingRecord)return; const g={x:e.clientX,y:e.clientY,ended:false,locked:false,cancelled:false,started:false};micGesture=g;micTimer=setTimeout(()=>{g.started=true;micSuppress=Date.now()+1000;go(toggleRecord);},220);});
     document.addEventListener('pointermove',e=>{const g=micGesture;if(!g?.started||g.ended)return;if(e.clientX-g.x< -65){g.cancelled=true;g.ended=true;haptic('cancel');if(record){record.cancelled=true;record.rec.stop();}}else if(e.clientY-g.y< -65&&!g.locked){g.locked=true;haptic('lock');const h=$('#recordHint');if(h)h.textContent='Gravação travada';}});
-    document.addEventListener('pointerup',()=>{clearTimeout(micTimer);const g=micGesture;if(!g)return;g.ended=true;if(g.started){micSuppress=Date.now()+800;if(record&&!g.locked){record.cancelled=g.cancelled;if(record.rec.state==='recording')record.rec.stop();}}else micGesture=null;});
+    document.addEventListener('pointerup',()=>{clearTimeout(micTimer);const g=micGesture;if(!g||g.released)return;g.released=true;g.ended=true;if(g.started){micSuppress=Date.now()+800;if(record&&!g.locked){record.cancelled=g.cancelled;if(record.rec.state==='recording')record.rec.stop();}}else micGesture=null;});
     document.addEventListener('pointercancel',()=>{clearTimeout(micTimer);if(micGesture?.started){micGesture.ended=true;micGesture.cancelled=true;if(record&&!micGesture.locked){record.cancelled=true;if(record.rec.state==='recording')record.rec.stop();}}else micGesture=null;});
     document.addEventListener('click',e=>{if(Date.now()<micSuppress&&e.target.closest('.compose [data-action="record"]')){e.preventDefault();e.stopImmediatePropagation();}else if(e.target.closest('.compose [data-action="record"]')&&!startingRecord)micGesture=null;},true);
     document.addEventListener('pointerdown',e=>{const row=e.target.closest('#items [data-action^="open:"]');rowGesture=row?{id:row.dataset.action.slice(5),x:e.clientX,y:e.clientY}:null;clearTimeout(rowTimer);if(rowGesture&&e.pointerType!=='mouse')rowTimer=setTimeout(()=>{if(!rowGesture)return;selectedChats.add(rowGesture.id);haptic('select');suppressUntil=Date.now()+700;rowGesture=null;renderChatList();},520);const b=e.target.closest('.bubble[data-message]');if(!b||e.target.closest('button,a,input,audio,video')||!messages.some(m=>m.id===b.dataset.message))return;gesture={id:b.dataset.message,x:e.clientX,y:e.clientY};if(e.pointerType!=='mouse')timer=setTimeout(()=>{if(!gesture)return;suppressUntil=Date.now()+700;haptic('menu');messageMenu(gesture.id);gesture=null;},520);});
