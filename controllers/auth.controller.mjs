@@ -11,7 +11,7 @@ export async function authController({ req, res, url, path, method, ip, u, id })
     if (method === 'POST' && path === '/api/register') {
         rate('register:' + ip, 8, 3600000);
         const b = await body(req), username = clean(b.username, 40).toLowerCase(), email = clean(b.email, 254).toLowerCase(), name = clean(b.name, 60) || username;
-        if (!/^[a-z0-9_.]{3,30}$/.test(username) || !emailOK(email) || !passOK(b.password))
+        if (!/^[a-z0-9_.]{3,30}$/.test(username) || username.startsWith('sup_') || !emailOK(email) || !passOK(b.password))
             fail(400, 'Usuário de 3–30 caracteres, e-mail válido e senha de 8–128 caracteres');
         if (accountConflict(username, email))
             fail(409, 'Usuário ou e-mail já cadastrado');

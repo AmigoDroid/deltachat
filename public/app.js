@@ -254,7 +254,7 @@ else if (d.type === 'presence')
     scheduleRefresh();
 else if (d.type === 'status' && tab === 'status')
     renderSidebar(); }; }
-function start() { listLoading=true; chatLoading=false; selectedChats.clear(); const joinCode=new URLSearchParams(location.hash.slice(1)).get('join'); if(joinCode&&/^[a-f0-9]{48}$/.test(joinCode)){history.replaceState(null,'',location.pathname);setTimeout(()=>joinGroup(joinCode),0);} pending.clear(); scrolls.clear(); typingChats.clear(); tab = 'chats'; current = null; chats = []; messages = []; delivered.clear(); shell(); connect(); window.DeltaNative?.authenticated(); go(refreshChats); }
+function start() { listLoading=true; chatLoading=false; selectedChats.clear(); const joinCode=new URLSearchParams(location.hash.slice(1)).get('join'); if(joinCode&&/^[a-f0-9]{48}$/.test(joinCode)){history.replaceState(null,'',location.pathname);setTimeout(()=>joinGroup(joinCode),0);} pending.clear(); scrolls.clear(); typingChats.clear(); tab = 'chats'; current = null; chats = []; messages = []; delivered.clear(); shell(); connect(); window.DeltaNative?.authenticated(); const openId=new URLSearchParams(location.hash.slice(1)).get('chat'); if(openId&&/^[a-f0-9-]{36}$/.test(openId)){history.replaceState(null,'',location.pathname);go(async()=>{await refreshChats();await openChat(openId);});} else go(refreshChats); }
 async function send(kind, body = '', upload_id = null) {
     const cid=current; if(!cid) throw Error('Abra uma conversa');
     const id=uuid(), item={id,client_id:id,chat_id:cid,sender:me.id,kind,body,upload_id,reply_to:reply?.id||null,created:Date.now(),pending:true};

@@ -34,7 +34,7 @@ export function findUser(id) {
     return one('SELECT * FROM users WHERE id=?', id);
 }
 export function searchUsers(id, username, name) {
-    return all("SELECT * FROM users WHERE verified=1 AND id<>? AND (instr(lower(username),lower(?))>0 OR instr(lower(name),lower(?))>0) LIMIT 30", id, username, name);
+    return all("SELECT * FROM users WHERE verified=1 AND username NOT LIKE 'sup^_%' ESCAPE '^' AND id<>? AND (instr(lower(username),lower(?))>0 OR instr(lower(name),lower(?))>0) LIMIT 30", id, username, name);
 }
 export function userExists(id) {
     return one('SELECT 1 FROM users WHERE id=?', id);

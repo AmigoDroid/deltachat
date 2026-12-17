@@ -7,8 +7,8 @@ export function session(req) {
     const t = cookie(req);
     return t && one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expiry>? AND u.verified=1', hash(t), now());
 }
-export function setSession(res, u) {
+export function setSession(res, u, days = 30) {
     const token = randomBytes(32).toString('hex');
-    run('INSERT INTO sessions VALUES(?,?,?)', hash(token), u.id, now() + 30 * 86400000);
-    res.setHeader('Set-Cookie', `dc_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000${secure ? '; Secure' : ''}`);
+    run('INSERT INTO sessions VALUES(?,?,?)', hash(token), u.id, now() + days * 86400000);
+    res.setHeader('Set-Cookie', `dc_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${days * 86400}${secure ? '; Secure' : ''}`);
 }

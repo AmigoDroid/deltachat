@@ -2,6 +2,7 @@ import { insertUpload, findUpload, canMedia, allowedMime } from '../models/media
 import { json } from '../utils/http.mjs';
 import { clean, fail, now, uid } from '../utils/common.mjs';
 import { rate } from '../middlewares/rate-limit.mjs';
+import { isSupportAccount } from '../middlewares/support-guard.mjs';
 import { media } from '../config/env.mjs';
 import { createReadStream, createWriteStream, statSync } from 'node:fs';
 import { rename, unlink } from 'node:fs/promises';
@@ -14,15 +15,16 @@ export async function mediaController({ req, res, url, path, method, ip, u, id }
         const mime = (req.headers['content-type'] || '').split(';')[0].toLowerCase();
         if (!allowedMime.test(mime))
             fail(415, 'Tipo de arquivo não permitido');
-        const max = 50 * 1024 * 1024;
+        // Contas de suporte: limite menor, para os chamados não encherem o disco. Áudio e foto cabem com folga.
+        const limit = isSupportAccount(u) ? 20 : 50, max = limit * 1024 * 1024;
         if (Number(req.headers['content-length']) > max)
-            fail(413, 'Limite de 50 MB');
+            fail(413, `Limite de ${limit} MB`);
         const key = uid(), temp = join(media, key + '.tmp'), dest = join(media, key);
         let size = 0;
         try {
             await pipeline(req, new Transform({ transform(chunk, enc, cb) {
                     size += chunk.length;
-                    cb(size > max ? Error('Limite de 50 MB') : null, chunk);
+                    cb(size > max ? Error(`Limite de ${limit} MB`) : null, chunk);
                 } }), createWriteStream(temp, { flags: 'wx', mode: 0o600 }));
             if (!size)
                 fail(400, 'Arquivo vazio');
