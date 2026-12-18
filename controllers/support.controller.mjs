@@ -6,7 +6,7 @@
  * foram colocadas (ver middlewares/support-guard.mjs).
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { one, run } from '../database/connection.mjs';
+import { all, one, run } from '../database/connection.mjs';
 import { origin, supportSecret } from '../config/env.mjs';
 import { findByLogin, findUser, insertUser, markVerified } from '../models/user.model.mjs';
 import { insertMessage } from '../models/message.model.mjs';
@@ -85,6 +85,30 @@ export async function supportController({ req, res, url, path, method, ip }) {
         run("INSERT INTO codes(user_id,purpose,hash,expiry,attempts) VALUES(?,?,?,?,0) ON CONFLICT(user_id,purpose) DO UPDATE SET hash=excluded.hash,expiry=excluded.expiry",
             viewer, 'sso:' + chat, hash(token), now() + LINK_TTL_MS);
         return json(res, 200, { url: `${origin}/support/entry?token=${token}` });
+    }
+    // Mensagens ainda não lidas de quem vai atender, por conversa (o painel mostra a bolinha e avisa). Não cria nada.
+    if (path === '/api/integration/support/unread' && method === 'POST' && fromThisServer(req)) {
+        if (!trusted(req))
+            fail(401, 'Não autorizado');
+        const b = await body(req), viewerId = clean(b.viewer?.id, 80);
+        if (!ID.test(viewerId))
+            fail(400, 'Participante inválido');
+        const viewer = findByLogin('sup_' + hash(viewerId).slice(0, 26), 'sup_' + hash(viewerId).slice(0, 26) + '@support.invalid');
+        const tickets = (Array.isArray(b.tickets) ? b.tickets : []).slice(0, 500).map(t => clean(t, 64)).filter(t => ID.test(t));
+        const out = {};
+        if (viewer)
+            for (const ticket of tickets) {
+                const row = one(`SELECT c.id,m.read_seq FROM chats c JOIN members m ON m.chat_id=c.id AND m.user_id=? WHERE c.direct_key=?`, viewer.id, 'support:' + ticket);
+                if (!row)
+                    continue;
+                const stat = one(`SELECT COUNT(*) n,MAX(seq) seq FROM messages WHERE chat_id=? AND seq>? AND sender<>? AND deleted=0`, row.id, row.read_seq, viewer.id);
+                if (!stat?.n)
+                    continue;
+                const last = one(`SELECT m.kind,m.body,m.created,u.name FROM messages m JOIN users u ON u.id=m.sender WHERE m.chat_id=? AND m.seq=?`, row.id, stat.seq);
+                out[ticket] = { unread: stat.n, lastSeq: stat.seq, lastAt: last?.created ?? null, from: last?.name ?? null,
+                    preview: last ? (last.kind === 'text' ? clean(last.body, 120) : '[arquivo, áudio ou foto]') : '' };
+            }
+        return json(res, 200, { unread: out });
     }
     if (path === '/support/entry' && method === 'GET') {
         rate('support-entry:' + ip, 30, 60000);

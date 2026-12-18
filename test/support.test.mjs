@@ -39,6 +39,17 @@ test('suporte: conversa por chamado, link de uso único e conta isolada', async 
   assert.equal((await api(`/api/chats/${chatId}/messages`, staff.cookie)).body.messages.length, 1, 'atendente vê desde o começo');
   assert.equal((await api(`/api/chats/${chatId}/messages`, staff.cookie, 'POST', {kind: 'text', body: 'Vou verificar', client_id: randomUUID()})).status, 201);
 
+  // Não lidas de quem atende: a resposta do atendente aparece para a revenda; a mensagem da revenda para o atendente.
+  const unread = (viewer, tickets, key = secret, extra = {}) => fetch(origin + '/api/integration/support/unread', {method: 'POST', headers: {Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', ...extra}, body: JSON.stringify({viewer, tickets})});
+  assert.equal((await unread(reseller, ['ticket-1'], 'errado'.repeat(8))).status, 401);
+  const mineUnread = (await (await unread(reseller, ['ticket-1', 'nao-existe'])).json()).unread;
+  assert.equal(mineUnread['ticket-1'].unread, 1, 'resposta do atendente ainda não lida');
+  assert.equal(mineUnread['ticket-1'].preview, 'Vou verificar');
+  assert.equal(mineUnread['nao-existe'], undefined);
+  assert.deepEqual((await (await unread({id: 'partner:ninguem', name: 'x'}, ['ticket-1'])).json()).unread, {}, 'quem nunca abriu não tem nada');
+  assert.equal((await api(`/api/chats/${chatId}/read`, mine.cookie, 'POST', {seq: mineUnread['ticket-1'].lastSeq})).status, 200); // a conversa aberta marca como lida
+  assert.equal((await (await unread(reseller, ['ticket-1'])).json()).unread['ticket-1'], undefined, 'lida depois de abrir');
+
   // Conta de suporte fica presa às próprias conversas.
   assert.equal((await api('/api/users?q=sup', mine.cookie)).status, 403);
   assert.equal((await api('/api/chats', mine.cookie, 'POST', {users: ['qualquer']})).status, 403);
